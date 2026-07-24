@@ -215,14 +215,51 @@ func (h *Handlers) TicketsList(w http.ResponseWriter, r *http.Request) {
 }
 
 // NewTicketFormHandler ouvre la modale de création directe de ticket
-// (SPEC §Tickets, point 20).
+// (SPEC §Tickets, point 20), avec un sélecteur des modèles de tickets
+// disponibles pour le demandeur (cf. TicketService.CandidateTemplates). Le
+// sélecteur revient sur ce même handler à chaque changement (paramètre
+// template, titre saisi reconduit via hx-include) : seul le fragment de
+// formulaire est alors réémis, description préremplie avec le squelette du
+// modèle choisi.
 func (h *Handlers) NewTicketFormHandler(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
-	if !h.ticketsEnabled(slug) {
-		http.NotFound(w, r)
+	user := currentUser(r)
+
+	project, _, err := h.ticketProjectAndRole(r.Context(), slug, user)
+	if err != nil {
+		writeServiceError(w, r, err)
 		return
 	}
-	render(w, r, page.NewTicketModal(slug, ""))
+
+	candidates := h.TicketService.CandidateTemplates(project.ID, user)
+	props := page.NewTicketFormProps{
+		ProjectSlug: slug,
+		Templates:   templateOptions(candidates),
+		Template:    r.URL.Query().Get("template"),
+		Title:       r.URL.Query().Get("title"),
+	}
+	if tmpl := model.TemplateByName(candidates, props.Template); tmpl != nil {
+		props.Body = tmpl.Body
+	} else {
+		props.Template = ""
+	}
+
+	if r.URL.Query().Has("template") {
+		render(w, r, page.NewTicketFormFragment(props))
+		return
+	}
+	render(w, r, page.NewTicketModal(props))
+}
+
+// templateOptions projette les modèles de tickets sur les entrées du
+// sélecteur (identifiant + libellé d'affichage) — le squelette est résolu
+// côté serveur au changement de sélection (cf. NewTicketFormHandler).
+func templateOptions(templates []model.TicketTemplate) []page.TicketTemplateOption {
+	options := make([]page.TicketTemplateOption, 0, len(templates))
+	for _, t := range templates {
+		options = append(options, page.TicketTemplateOption{Name: t.Name, Label: t.Label})
+	}
+	return options
 }
 
 // CreateTicket crée un ticket hors chat (SPEC §Tickets, point 20). Requête
@@ -244,23 +281,40 @@ func (h *Handlers) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// formProps reconstruit le fragment de formulaire pour un réaffichage
+	// d'erreur, saisie (titre, description, modèle sélectionné) préservée.
+	formProps := func(errorMessage string) page.NewTicketFormProps {
+		return page.NewTicketFormProps{
+			ProjectSlug:  slug,
+			ErrorMessage: errorMessage,
+			Templates:    templateOptions(h.TicketService.CandidateTemplates(project.ID, user)),
+			Template:     r.FormValue("template"),
+			Title:        r.FormValue("title"),
+			Body:         r.FormValue("body"),
+		}
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentUploadSize)
 	if err := r.ParseMultipartForm(maxAttachmentUploadSize); err != nil {
-		render(w, r, page.NewTicketFormFragment(slug, "Fichier trop volumineux ou requête invalide."))
+		render(w, r, page.NewTicketFormFragment(formProps("Fichier trop volumineux ou requête invalide.")))
 		return
 	}
 
 	title := strings.TrimSpace(r.FormValue("title"))
 	body := strings.TrimSpace(r.FormValue("body"))
+	// Modèle sélectionné dans le formulaire : ses tags s'ajoutent à ceux du
+	// backend, un nom hors des candidats du demandeur est simplement ignoré
+	// (cf. TicketService.CreateDirect).
+	templateName := strings.TrimSpace(r.FormValue("template"))
 	if title == "" || body == "" {
-		render(w, r, page.NewTicketFormFragment(slug, "Le titre et la description sont requis."))
+		render(w, r, page.NewTicketFormFragment(formProps("Le titre et la description sont requis.")))
 		return
 	}
 
-	ticket, _, err := h.TicketService.CreateDirect(ctx, project.ID, user, title, body, nil)
+	ticket, _, err := h.TicketService.CreateDirect(ctx, project.ID, user, title, body, nil, templateName)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "création directe de ticket", "error", err)
-		render(w, r, page.NewTicketFormFragment(slug, "Création du ticket impossible, veuillez réessayer."))
+		render(w, r, page.NewTicketFormFragment(formProps("Création du ticket impossible, veuillez réessayer.")))
 		return
 	}
 

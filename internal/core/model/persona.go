@@ -27,6 +27,11 @@ type Persona struct {
 	// quoi réserver des outils à une catégorie d'utilisateurs (ex. outils
 	// d'administration pour l'équipe interne).
 	MCPServers []MCPServer
+	// TicketTemplates sont les modèles de tickets proposés en plus de ceux du
+	// backend de tickets du projet pour les utilisateurs de cette persona —
+	// même principe de fusion que MCPServers : un modèle homonyme d'un modèle
+	// du backend est ignoré (cf. TicketPolicy.CandidateTemplates).
+	TicketTemplates []TicketTemplate
 }
 
 // appliesToProject indique si la persona s'applique au projet donné.

@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -212,17 +213,80 @@ func toTicketStatus(state string) model.TicketStatus {
 }
 
 // Create crée une issue GitHub sous le compte technique
-// (SPEC §Handover, point 16).
+// (SPEC §Handover, point 16). L'API accepte les étiquettes par nom, mais leur
+// auto-création n'étant pas documentée, ensureLabels crée au préalable dans
+// le dépôt celles qui manquent — comme pour Gitea, la configuration edecán
+// fait référence. Un échec de cette préparation n'empêche pas la création :
+// le ticket part sans étiquettes (dégradé acceptable, journalisé).
 func (b *Backend) Create(ctx context.Context, t model.NewTicket) (*model.Ticket, error) {
-	var issue githubIssue
-	err := b.do(ctx, http.MethodPost, b.issuesURL(""), map[string]any{
+	payload := map[string]any{
 		"title": t.Title,
 		"body":  t.Body,
-	}, &issue)
-	if err != nil {
+	}
+	if len(t.Labels) > 0 {
+		if err := b.ensureLabels(ctx, t.Labels); err != nil {
+			slog.WarnContext(ctx, "préparation des étiquettes github impossible, ticket créé sans étiquettes",
+				"labels", t.Labels, "error", err)
+		} else {
+			payload["labels"] = t.Labels
+		}
+	}
+
+	var issue githubIssue
+	if err := b.do(ctx, http.MethodPost, b.issuesURL(""), payload, &issue); err != nil {
 		return nil, fmt.Errorf("création de l'issue github: %w", err)
 	}
 	return b.toModelTicket(ctx, issue)
+}
+
+// githubLabel est la projection partielle d'une étiquette de dépôt GitHub.
+type githubLabel struct {
+	Name string `json:"name"`
+}
+
+// defaultLabelColor est la couleur (sans « # », format GitHub) attribuée aux
+// étiquettes créées à la volée par ensureLabels — modifiable ensuite côté
+// GitHub.
+const defaultLabelColor = "9aa4b2"
+
+// ensureLabels garantit que chaque étiquette demandée existe dans le dépôt
+// (comparaison insensible à la casse), en créant les manquantes.
+func (b *Backend) ensureLabels(ctx context.Context, names []string) error {
+	existing := make(map[string]struct{})
+	const pageSize = 100
+	for page := 1; ; page++ {
+		var batch []githubLabel
+		reqURL := fmt.Sprintf("%s?page=%d&per_page=%d", b.labelsURL(), page, pageSize)
+		if err := b.do(ctx, http.MethodGet, reqURL, nil, &batch); err != nil {
+			return fmt.Errorf("liste des étiquettes github: %w", err)
+		}
+		for _, l := range batch {
+			existing[strings.ToLower(l.Name)] = struct{}{}
+		}
+		if len(batch) < pageSize {
+			break
+		}
+	}
+
+	for _, name := range names {
+		if _, ok := existing[strings.ToLower(name)]; ok {
+			continue
+		}
+		err := b.do(ctx, http.MethodPost, b.labelsURL(), map[string]any{
+			"name":  name,
+			"color": defaultLabelColor,
+		}, nil)
+		if err != nil {
+			return fmt.Errorf("création de l'étiquette github %q: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// labelsURL construit l'URL des étiquettes du dépôt.
+func (b *Backend) labelsURL() string {
+	return fmt.Sprintf("%s/repos/%s/%s/labels",
+		b.baseURL, url.PathEscape(b.owner), url.PathEscape(b.repo))
 }
 
 // Get recharge l'état complet de l'issue depuis GitHub, y compris ses

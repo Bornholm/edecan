@@ -69,7 +69,7 @@ func main() {
 
 	authService := service.NewAuthService(users)
 	chatService := service.NewChatService(sessions, messages, relevanceFlags, reg.ProjectByID, reg.Agents, reg.ChatAgents, reg.Personas, auth.MatchesPattern)
-	ticketService := service.NewTicketService(reg.TicketBackends, ticketMappings, sessions, reg.ProjectByID)
+	ticketService := service.NewTicketService(reg.TicketBackends, reg.TicketPolicies, ticketMappings, sessions, reg.ProjectByID, reg.Personas, auth.MatchesPattern)
 	handoverService := service.NewHandoverService(sessions, messages, reg.ProjectByID, reg.Agents, reg.ChatAgents, ticketService)
 	relevanceService := service.NewRelevanceService(sessions, relevanceFlags)
 	shareService := service.NewShareService(shares, sessions, messages)

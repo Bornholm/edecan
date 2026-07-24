@@ -142,10 +142,36 @@ func Tickets(props TicketsProps) templ.Component {
 	})
 }
 
+// TicketTemplateOption est une entrée du sélecteur de modèle : Name est
+// l'identifiant technique soumis avec le formulaire, Label le libellé
+// affiché (cf. model.TicketTemplate.Label, jamais vide après le registre).
+type TicketTemplateOption struct {
+	Name  string
+	Label string
+}
+
+// NewTicketFormProps configure le formulaire de création directe de ticket
+// (cf. NewTicketModal, NewTicketFormFragment).
+type NewTicketFormProps struct {
+	ProjectSlug  string
+	ErrorMessage string
+	// Templates liste les modèles de tickets proposés au demandeur
+	// (cf. service.TicketService.CandidateTemplates) — vide, le sélecteur de
+	// modèle n'est pas affiché.
+	Templates []TicketTemplateOption
+	// Template est le nom du modèle sélectionné ("" = aucun) ; son squelette
+	// préremplit Body via NewTicketFormHandler à chaque changement de
+	// sélection, et son nom est soumis avec le formulaire pour appliquer ses
+	// tags au ticket créé.
+	Template string
+	Title    string
+	Body     string
+}
+
 // NewTicketModal ouvre la fenêtre « Nouveau ticket » : chrome de la modale
 // (titre, fermeture) autour du formulaire de création directe
 // (SPEC §Tickets, point 20 ; cf. maquette, même schéma que HandoverModal).
-func NewTicketModal(projectSlug, errorMessage string) templ.Component {
+func NewTicketModal(props NewTicketFormProps) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -170,7 +196,7 @@ func NewTicketModal(projectSlug, errorMessage string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = NewTicketFormFragment(projectSlug, errorMessage).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = NewTicketFormFragment(props).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -184,8 +210,12 @@ func NewTicketModal(projectSlug, errorMessage string) templ.Component {
 
 // NewTicketFormFragment est le formulaire de création directe de ticket
 // (SPEC §Tickets, point 20), soumis en AJAX et réaffiché tel quel par
-// CreateTicket en cas d'erreur de validation (cf. NewTicketModal).
-func NewTicketFormFragment(projectSlug, errorMessage string) templ.Component {
+// CreateTicket en cas d'erreur de validation (cf. NewTicketModal). Le
+// sélecteur de modèle recharge le fragment via NewTicketFormHandler à chaque
+// changement : le corps est alors prérempli côté serveur avec le squelette du
+// modèle choisi (le titre saisi est préservé via hx-include, le corps est
+// volontairement remplacé — choisir son modèle se fait avant de rédiger).
+func NewTicketFormFragment(props NewTicketFormProps) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -206,12 +236,12 @@ func NewTicketFormFragment(projectSlug, errorMessage string) templ.Component {
 			templ_7745c5c3_Var6 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		if errorMessage != "" {
+		if props.ErrorMessage != "" {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<div style=\"margin-bottom:var(--space-3);\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = component.Toast(component.ToastProps{Variant: component.ToastError, Message: errorMessage}).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = component.Toast(component.ToastProps{Variant: component.ToastError, Message: props.ErrorMessage}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -225,9 +255,9 @@ func NewTicketFormFragment(projectSlug, errorMessage string) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var7 string
-		templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.ResolveAttributeValue(string(templ.SafeURL("/projects/" + projectSlug + "/tickets")))
+		templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.ResolveAttributeValue(string(templ.SafeURL("/projects/" + props.ProjectSlug + "/tickets")))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/view/page/tickets.templ`, Line: 116, Col: 74}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/view/page/tickets.templ`, Line: 146, Col: 80}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
 		if templ_7745c5c3_Err != nil {
@@ -237,23 +267,88 @@ func NewTicketFormFragment(projectSlug, errorMessage string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = component.Input(component.InputProps{ID: "new-ticket-title", Name: "title", Label: "Titre", Required: true}).Render(ctx, templ_7745c5c3_Buffer)
+		if len(props.Templates) > 0 {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<div class=\"edc-field\" style=\"margin-bottom:var(--space-3);\"><label for=\"new-ticket-template\" class=\"edc-field__label\">Modèle</label> <select id=\"new-ticket-template\" name=\"template\" class=\"edc-input\" hx-get=\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var8 string
+			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.ResolveAttributeValue(string(templ.SafeURL("/projects/" + props.ProjectSlug + "/tickets/new")))
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/view/page/tickets.templ`, Line: 157, Col: 86}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var8)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\" hx-trigger=\"change\" hx-target=\"#new-ticket-modal-body\" hx-swap=\"innerHTML\" hx-include=\"#new-ticket-title\"><option value=\"\">Aucun modèle</option> ")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			for _, option := range props.Templates {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "<option value=\"")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var9 string
+				templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.ResolveAttributeValue(option.Name)
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/view/page/tickets.templ`, Line: 165, Col: 33}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var9)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "\"")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				if option.Name == props.Template {
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, " selected")
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, ">")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var10 string
+				templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(option.Label)
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/view/page/tickets.templ`, Line: 165, Col: 94}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</option>")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "</select><p class=\"edc-field__helper\">La description est préremplie avec le squelette du modèle choisi.</p></div>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = component.Input(component.InputProps{ID: "new-ticket-title", Name: "title", Label: "Titre", Value: props.Title, Required: true}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<div style=\"margin-top:var(--space-3);\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "<div style=\"margin-top:var(--space-3);\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = component.Textarea(component.TextareaProps{ID: "new-ticket-body", Name: "body", Label: "Description (Markdown)", Rows: 6, Required: true}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = component.Textarea(component.TextareaProps{ID: "new-ticket-body", Name: "body", Label: "Description (Markdown)", Value: props.Body, Rows: 6, Required: true}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "</div><div id=\"new-ticket-attachments-preview\" class=\"edc-ticket-composer__attachments\"></div><div class=\"edc-modal__footer edc-modal__footer--flush edc-modal__footer--split\"><label for=\"new-ticket-attachments-input\" class=\"edc-ticket-composer__attach\" title=\"Joindre un fichier à ce ticket\"><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48\"></path></svg> Joindre un fichier</label> <input id=\"new-ticket-attachments-input\" class=\"edc-ticket-composer__attach-input\" type=\"file\" name=\"attachments\" multiple onchange=\"document.getElementById('new-ticket-attachments-preview').textContent = this.files.length ? Array.from(this.files).map(f => f.name).join(', ') : ''\"><div style=\"display:flex;gap:var(--space-3);\"><button type=\"button\" class=\"edc-btn edc-btn--ghost edc-btn--md\" onclick=\"document.getElementById('modal-root').innerHTML=''\">Annuler</button>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "</div><div id=\"new-ticket-attachments-preview\" class=\"edc-ticket-composer__attachments\"></div><div class=\"edc-modal__footer edc-modal__footer--flush edc-modal__footer--split\"><label for=\"new-ticket-attachments-input\" class=\"edc-ticket-composer__attach\" title=\"Joindre un fichier à ce ticket\"><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48\"></path></svg> Joindre un fichier</label> <input id=\"new-ticket-attachments-input\" class=\"edc-ticket-composer__attach-input\" type=\"file\" name=\"attachments\" multiple onchange=\"document.getElementById('new-ticket-attachments-preview').textContent = this.files.length ? Array.from(this.files).map(f => f.name).join(', ') : ''\"><div style=\"display:flex;gap:var(--space-3);\"><button type=\"button\" class=\"edc-btn edc-btn--ghost edc-btn--md\" onclick=\"document.getElementById('modal-root').innerHTML=''\">Annuler</button>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Var8 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_Var11 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 			templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 			templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
 			if !templ_7745c5c3_IsBuffer {
@@ -265,17 +360,17 @@ func NewTicketFormFragment(projectSlug, errorMessage string) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "Créer")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "Créer")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = component.Button(component.ButtonProps{Variant: component.ButtonPrimary, Type: "submit"}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var8), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = component.Button(component.ButtonProps{Variant: component.ButtonPrimary, Type: "submit"}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var11), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "</div></div></form>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</div></div></form>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

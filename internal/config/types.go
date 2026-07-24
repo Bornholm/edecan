@@ -17,8 +17,27 @@ type Config struct {
 	Agents           []AgentConfig           `yaml:"agents"`
 	AttachmentStores []AttachmentStoreConfig `yaml:"attachment_stores"`
 	TicketBackends   []TicketBackendConfig   `yaml:"ticket_backends"`
+	TicketTemplates  []TicketTemplateConfig  `yaml:"ticket_templates"`
 	Projects         []ProjectConfig         `yaml:"projects"`
 	Personas         []PersonaConfig         `yaml:"personas"`
+}
+
+// TicketTemplateConfig décrit un modèle de ticket réutilisable (rapport de
+// bug, demande d'évolution…), référencé par nom depuis un backend de tickets
+// (TicketBackendConfig.TicketTemplates) ou une persona
+// (PersonaConfig.TicketTemplates). Body est un squelette Markdown : lors du
+// handover, l'agent choisit parmi les modèles proposés celui qui correspond
+// le mieux à la conversation et structure le brouillon selon son Body. Label
+// est optionnel : c'est le libellé présenté aux utilisateurs (sélecteur de
+// modèle de la création directe) à la place de l'identifiant technique Name —
+// Name est utilisé s'il est omis. Tags est optionnel : ces étiquettes sont
+// apposées côté backend sur tout ticket créé avec ce modèle, en plus de
+// celles du backend (TicketBackendConfig.Tags).
+type TicketTemplateConfig struct {
+	Name  string   `yaml:"name"`
+	Label string   `yaml:"label"`
+	Body  string   `yaml:"body"`
+	Tags  []string `yaml:"tags"`
 }
 
 // PersonaConfig décrit une catégorie d'utilisateur connecté, identifiée par une
@@ -32,12 +51,19 @@ type Config struct {
 // des outils à une catégorie d'utilisateurs. Un serveur homonyme d'un serveur
 // de l'agent est ignoré (l'agent fait autorité). Au moins l'un de prompt ou
 // mcp_servers doit être renseigné.
+//
+// TicketTemplates est optionnel : il référence par nom des modèles de tickets
+// (ticket_templates) qui s'ajoutent, pour les utilisateurs de cette persona,
+// à ceux du backend de tickets du projet (cf.
+// TicketBackendConfig.TicketTemplates) — même principe de fusion que pour les
+// serveurs MCP : un modèle homonyme d'un modèle du backend est ignoré.
 type PersonaConfig struct {
-	Name       string            `yaml:"name"`
-	Prompt     string            `yaml:"prompt"`
-	Filters    []string          `yaml:"filters"`
-	Projects   []string          `yaml:"projects"`
-	MCPServers []MCPServerConfig `yaml:"mcp_servers"`
+	Name            string            `yaml:"name"`
+	Prompt          string            `yaml:"prompt"`
+	Filters         []string          `yaml:"filters"`
+	Projects        []string          `yaml:"projects"`
+	MCPServers      []MCPServerConfig `yaml:"mcp_servers"`
+	TicketTemplates []string          `yaml:"ticket_templates"`
 }
 
 // ServerConfig regroupe les paramètres d'écoute HTTP et de session.
@@ -154,11 +180,20 @@ const (
 )
 
 // TicketBackendConfig décrit un backend de tickets externe.
+//
+// TicketTemplates (optionnel) référence par nom les modèles de tickets
+// (ticket_templates) proposés pour les tickets créés via ce backend — lors du
+// handover, l'agent choisit parmi eux (et ceux des personas correspondantes,
+// cf. PersonaConfig.TicketTemplates) le plus adapté à la conversation. Tags
+// (optionnel) liste les étiquettes apposées côté backend sur TOUT ticket créé
+// via edecán, quel que soit le modèle retenu (ex. « via-edecan »).
 type TicketBackendConfig struct {
-	Name   string               `yaml:"name"`
-	Type   string               `yaml:"type"` // gitea | github | redmine | sqlite
-	Gitea  *GiteaBackendConfig  `yaml:"gitea"`
-	GitHub *GitHubBackendConfig `yaml:"github"`
+	Name            string               `yaml:"name"`
+	Type            string               `yaml:"type"` // gitea | github | redmine | sqlite
+	TicketTemplates []string             `yaml:"ticket_templates"`
+	Tags            []string             `yaml:"tags"`
+	Gitea           *GiteaBackendConfig  `yaml:"gitea"`
+	GitHub          *GitHubBackendConfig `yaml:"github"`
 }
 
 // GiteaBackendConfig contient les paramètres spécifiques à l'adapter Gitea.

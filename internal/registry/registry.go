@@ -27,6 +27,10 @@ type Registry struct {
 	Agents         map[model.AgentID]model.Agent
 	ChatAgents     map[model.AgentID]port.ChatAgent
 	TicketBackends map[model.TicketBackendID]port.TicketBackend
+	// TicketPolicies porte, par backend, les réglages de création de tickets
+	// dérivés de la configuration : modèles de tickets proposés et tags
+	// systématiques (cf. model.TicketPolicy).
+	TicketPolicies map[model.TicketBackendID]model.TicketPolicy
 	Personas       model.Personas
 	AuthManager    *auth.Manager
 }
@@ -40,6 +44,20 @@ func Build(ctx context.Context, cfg *config.Config) (*Registry, error) {
 		Agents:         make(map[model.AgentID]model.Agent, len(cfg.Agents)),
 		ChatAgents:     make(map[model.AgentID]port.ChatAgent, len(cfg.Agents)),
 		TicketBackends: make(map[model.TicketBackendID]port.TicketBackend, len(cfg.TicketBackends)),
+		TicketPolicies: make(map[model.TicketBackendID]model.TicketPolicy, len(cfg.TicketBackends)),
+	}
+
+	// Les modèles de tickets sont référencés par nom depuis les backends et
+	// les personas — la validation de la config garantit que chaque référence
+	// existe (cf. config.Validate). Le libellé d'affichage se replie sur le
+	// nom, pour que les consommateurs n'aient jamais à gérer un label vide.
+	templates := make(map[string]model.TicketTemplate, len(cfg.TicketTemplates))
+	for _, t := range cfg.TicketTemplates {
+		label := t.Label
+		if label == "" {
+			label = t.Name
+		}
+		templates[t.Name] = model.TicketTemplate{Name: t.Name, Label: label, Body: t.Body, Tags: t.Tags}
 	}
 
 	for _, a := range cfg.Agents {
@@ -77,6 +95,10 @@ func Build(ctx context.Context, cfg *config.Config) (*Registry, error) {
 			return nil, fmt.Errorf("construction du backend de tickets %q: %w", b.Name, err)
 		}
 		r.TicketBackends[model.TicketBackendID(b.Name)] = backend
+		r.TicketPolicies[model.TicketBackendID(b.Name)] = model.TicketPolicy{
+			Templates: resolveTemplates(b.TicketTemplates, templates),
+			Tags:      b.Tags,
+		}
 	}
 
 	for _, p := range cfg.Projects {
@@ -86,7 +108,7 @@ func Build(ctx context.Context, cfg *config.Config) (*Registry, error) {
 	}
 
 	for _, p := range cfg.Personas {
-		r.Personas = append(r.Personas, personaFromConfig(p))
+		r.Personas = append(r.Personas, personaFromConfig(p, templates))
 	}
 
 	idpConfigs := make([]auth.IdPConfig, 0, len(cfg.IdPs))
@@ -227,18 +249,32 @@ func attachmentStoreFromConfig(s config.AttachmentStoreConfig) (port.AttachmentS
 	}
 }
 
-func personaFromConfig(p config.PersonaConfig) model.Persona {
+func personaFromConfig(p config.PersonaConfig, templates map[string]model.TicketTemplate) model.Persona {
 	projects := make([]model.ProjectID, 0, len(p.Projects))
 	for _, slug := range p.Projects {
 		projects = append(projects, model.ProjectID(slug))
 	}
 	return model.Persona{
-		Name:       p.Name,
-		Prompt:     p.Prompt,
-		Filters:    p.Filters,
-		Projects:   projects,
-		MCPServers: mcpServersFromConfig(p.MCPServers),
+		Name:            p.Name,
+		Prompt:          p.Prompt,
+		Filters:         p.Filters,
+		Projects:        projects,
+		MCPServers:      mcpServersFromConfig(p.MCPServers),
+		TicketTemplates: resolveTemplates(p.TicketTemplates, templates),
 	}
+}
+
+// resolveTemplates matérialise des références par nom (backend ou persona)
+// en modèles de tickets — chaque nom est garanti présent par config.Validate.
+func resolveTemplates(names []string, templates map[string]model.TicketTemplate) []model.TicketTemplate {
+	if len(names) == 0 {
+		return nil
+	}
+	out := make([]model.TicketTemplate, 0, len(names))
+	for _, name := range names {
+		out = append(out, templates[name])
+	}
+	return out
 }
 
 func projectFromConfig(p config.ProjectConfig) model.Project {

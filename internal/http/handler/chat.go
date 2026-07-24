@@ -582,7 +582,7 @@ func (h *Handlers) HandoverDraftHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	title, body, err := h.HandoverService.GenerateDraft(ctx, sessionID, user.ID)
+	title, body, templateName, err := h.HandoverService.GenerateDraft(ctx, sessionID, user)
 	errMsg := ""
 	if err != nil {
 		if errors.Is(err, service.ErrForbidden) {
@@ -599,7 +599,7 @@ func (h *Handlers) HandoverDraftHandler(w http.ResponseWriter, r *http.Request) 
 		errMsg = "Génération automatique impossible — vous pouvez rédiger le brouillon manuellement."
 	}
 
-	render(w, r, page.HandoverDraftFragment(slug, sessionIDStr, title, body, errMsg))
+	render(w, r, page.HandoverDraftFragment(slug, sessionIDStr, title, body, templateName, errMsg))
 }
 
 // HandoverSubmit crée le ticket à partir du brouillon validé/édité. Requête
@@ -626,12 +626,16 @@ func (h *Handlers) HandoverSubmit(w http.ResponseWriter, r *http.Request) {
 
 	title := strings.TrimSpace(r.FormValue("title"))
 	body := strings.TrimSpace(r.FormValue("body"))
+	// Modèle retenu lors de la génération du brouillon, reconduit tel quel par
+	// le formulaire (champ caché) — un nom hors des candidats du demandeur est
+	// simplement ignoré à la création (cf. TicketService.CreateDirect).
+	templateName := strings.TrimSpace(r.FormValue("template"))
 	if title == "" || body == "" {
-		render(w, r, page.HandoverDraftFragment(slug, sessionIDStr, title, body, "Le titre et le corps sont requis."))
+		render(w, r, page.HandoverDraftFragment(slug, sessionIDStr, title, body, templateName, "Le titre et le corps sont requis."))
 		return
 	}
 
-	ticket, err := h.HandoverService.Submit(ctx, sessionID, user, title, body)
+	ticket, err := h.HandoverService.Submit(ctx, sessionID, user, title, body, templateName)
 	if err != nil {
 		if errors.Is(err, service.ErrForbidden) {
 			http.Error(w, "accès refusé", http.StatusForbidden)
@@ -642,7 +646,7 @@ func (h *Handlers) HandoverSubmit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.Logger.ErrorContext(ctx, "création du ticket (handover)", "error", err)
-		render(w, r, page.HandoverDraftFragment(slug, sessionIDStr, title, body, "Création du ticket impossible, veuillez réessayer."))
+		render(w, r, page.HandoverDraftFragment(slug, sessionIDStr, title, body, templateName, "Création du ticket impossible, veuillez réessayer."))
 		return
 	}
 

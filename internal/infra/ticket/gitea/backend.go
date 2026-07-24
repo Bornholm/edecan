@@ -11,10 +11,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"edecan/internal/core/model"
@@ -222,17 +224,89 @@ func displayName(u giteaUser) string {
 }
 
 // Create crée une issue Gitea sous le compte technique
-// (SPEC §Handover, point 16).
+// (SPEC §Handover, point 16). Les étiquettes demandées (t.Labels) sont
+// résolues en IDs au préalable — l'API de création d'issue Gitea n'accepte
+// que des IDs — en créant dans le dépôt celles qui n'existent pas encore. Un
+// échec de cette résolution n'empêche pas la création : le ticket part sans
+// étiquettes (dégradé acceptable, journalisé).
 func (b *Backend) Create(ctx context.Context, t model.NewTicket) (*model.Ticket, error) {
-	var issue giteaIssue
-	err := b.do(ctx, http.MethodPost, b.issuesURL(""), map[string]any{
+	payload := map[string]any{
 		"title": t.Title,
 		"body":  t.Body,
-	}, &issue)
-	if err != nil {
+	}
+	if len(t.Labels) > 0 {
+		ids, err := b.ensureLabels(ctx, t.Labels)
+		if err != nil {
+			slog.WarnContext(ctx, "résolution des étiquettes gitea impossible, ticket créé sans étiquettes",
+				"labels", t.Labels, "error", err)
+		} else {
+			payload["labels"] = ids
+		}
+	}
+
+	var issue giteaIssue
+	if err := b.do(ctx, http.MethodPost, b.issuesURL(""), payload, &issue); err != nil {
 		return nil, fmt.Errorf("création de l'issue gitea: %w", err)
 	}
 	return b.toModelTicket(ctx, issue)
+}
+
+// giteaLabel est la projection partielle d'une étiquette de dépôt Gitea.
+type giteaLabel struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// defaultLabelColor est la couleur attribuée aux étiquettes créées à la
+// volée par ensureLabels — l'API Gitea exige une couleur à la création ;
+// elle reste modifiable ensuite dans Gitea.
+const defaultLabelColor = "#9aa4b2"
+
+// ensureLabels résout des noms d'étiquettes en IDs Gitea (insensible à la
+// casse), en créant dans le dépôt celles qui manquent — la configuration
+// edecán fait référence, l'administrateur n'a pas à pré-créer les étiquettes
+// côté Gitea.
+func (b *Backend) ensureLabels(ctx context.Context, names []string) ([]int64, error) {
+	byName := make(map[string]int64)
+	const pageSize = 50
+	for page := 1; ; page++ {
+		var batch []giteaLabel
+		reqURL := fmt.Sprintf("%s?page=%d&limit=%d", b.labelsURL(""), page, pageSize)
+		if err := b.do(ctx, http.MethodGet, reqURL, nil, &batch); err != nil {
+			return nil, fmt.Errorf("liste des étiquettes gitea: %w", err)
+		}
+		for _, l := range batch {
+			byName[strings.ToLower(l.Name)] = l.ID
+		}
+		if len(batch) < pageSize {
+			break
+		}
+	}
+
+	ids := make([]int64, 0, len(names))
+	for _, name := range names {
+		if id, ok := byName[strings.ToLower(name)]; ok {
+			ids = append(ids, id)
+			continue
+		}
+		var created giteaLabel
+		err := b.do(ctx, http.MethodPost, b.labelsURL(""), map[string]any{
+			"name":  name,
+			"color": defaultLabelColor,
+		}, &created)
+		if err != nil {
+			return nil, fmt.Errorf("création de l'étiquette gitea %q: %w", name, err)
+		}
+		byName[strings.ToLower(created.Name)] = created.ID
+		ids = append(ids, created.ID)
+	}
+	return ids, nil
+}
+
+// labelsURL construit l'URL des étiquettes du dépôt.
+func (b *Backend) labelsURL(suffix string) string {
+	return fmt.Sprintf("%s/api/v1/repos/%s/%s/labels%s",
+		b.baseURL, url.PathEscape(b.owner), url.PathEscape(b.repo), suffix)
 }
 
 // Get recharge l'état complet de l'issue depuis Gitea, y compris ses

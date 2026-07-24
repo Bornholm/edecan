@@ -405,25 +405,71 @@ func (a *ChatAgent) Summarize(ctx context.Context, agent model.Agent, history []
 }
 
 // DraftTicket génère un brouillon de ticket (titre + corps Markdown) à
-// partir des échanges (SPEC §Handover, point 14).
-func (a *ChatAgent) DraftTicket(ctx context.Context, agent model.Agent, history []model.Message) (title string, body string, err error) {
-	const draftInstruction = "À partir de la conversation précédente, rédige un brouillon de ticket de support. " +
-		"Réponds STRICTEMENT au format suivant, sans texte additionnel :\n" +
-		"TITRE: <titre court>\n" +
-		"---\n" +
-		"<corps du ticket en Markdown>"
-
+// partir des échanges (SPEC §Handover, point 14). Si des modèles candidats
+// sont fournis, l'agent choisit le plus adapté à la conversation et structure
+// le corps selon son squelette — le nom retenu est retourné pour que
+// l'appelant applique les tags du modèle à la création (cf.
+// model.TicketPolicy.TagsFor).
+func (a *ChatAgent) DraftTicket(ctx context.Context, agent model.Agent, history []model.Message, candidates []model.TicketTemplate) (title string, body string, templateName string, err error) {
 	// Comme pour Summarize : le brouillon se rédige à partir des échanges, pas
 	// du déroulé technique des appels d'outils.
 	messages := toLLMMessages(agent.SystemPrompt, model.ConversationOnly(history))
-	messages = append(messages, llm.NewMessage(llm.RoleUser, draftInstruction))
+	messages = append(messages, llm.NewMessage(llm.RoleUser, draftInstruction(candidates)))
 
 	resp, err := a.client.ChatCompletion(ctx, llm.WithMessages(messages...))
 	if err != nil {
-		return "", "", fmt.Errorf("génération du brouillon de ticket: %w", err)
+		return "", "", "", fmt.Errorf("génération du brouillon de ticket: %w", err)
 	}
 
-	return parseDraft(resp.Message().Content())
+	title, body, templateName = parseDraft(resp.Message().Content())
+	// Seul le nom d'un candidat légitime est retenu : un nom inventé par le
+	// modèle ne doit pas remonter jusqu'à la sélection des tags.
+	if model.TemplateByName(candidates, templateName) == nil {
+		templateName = ""
+	}
+	return title, body, templateName, nil
+}
+
+// draftInstruction construit l'instruction de rédaction du brouillon. Sans
+// candidat, le format historique (titre + corps) est conservé ; avec
+// candidats, l'agent doit d'abord choisir le modèle le plus adapté à la
+// nature de la demande et annoncer son choix sur une ligne MODELE, exploitée
+// par parseDraft.
+func draftInstruction(candidates []model.TicketTemplate) string {
+	var b strings.Builder
+	b.WriteString("À partir de la conversation précédente, rédige un brouillon de ticket de support. ")
+	if len(candidates) > 0 {
+		b.WriteString("Choisis parmi les modèles suivants celui qui correspond le mieux à la nature de la demande " +
+			"(rapport de bug, demande d'évolution…), puis structure le corps du ticket selon ce modèle : " +
+			"conserve ses sections et remplis-les à partir de la conversation " +
+			"(indique « Non précisé » quand la conversation ne fournit pas l'information).\n")
+		for _, t := range candidates {
+			b.WriteString("\nMODELE « ")
+			b.WriteString(t.Name)
+			b.WriteString(" »")
+			// Le libellé d'affichage, quand il diffère de l'identifiant, décrit
+			// la vocation du modèle en clair — un indice de plus pour le choix.
+			if t.Label != "" && t.Label != t.Name {
+				b.WriteString(" (")
+				b.WriteString(t.Label)
+				b.WriteString(")")
+			}
+			b.WriteString(" :\n")
+			b.WriteString(strings.TrimSpace(t.Body))
+			b.WriteString("\n")
+		}
+		b.WriteString("\nRéponds STRICTEMENT au format suivant, sans texte additionnel :\n" +
+			"MODELE: <nom du modèle choisi>\n" +
+			"TITRE: <titre court>\n" +
+			"---\n" +
+			"<corps du ticket en Markdown>")
+		return b.String()
+	}
+	b.WriteString("Réponds STRICTEMENT au format suivant, sans texte additionnel :\n" +
+		"TITRE: <titre court>\n" +
+		"---\n" +
+		"<corps du ticket en Markdown>")
+	return b.String()
 }
 
 // toLLMMessages reconstruit le contexte envoyé au modèle à partir de
@@ -488,25 +534,34 @@ func toLLMRole(role model.MessageRole) llm.Role {
 	}
 }
 
-// parseDraft extrait titre et corps de la réponse formatée du LLM. En cas de
-// format inattendu, le corps complet est conservé et le titre est laissé
-// vide — l'utilisateur édite de toute façon le brouillon avant soumission
-// (SPEC §Edge Cases : échec de génération du brouillon → brouillon vide éditable).
-func parseDraft(content string) (title string, body string, err error) {
-	const prefix = "TITRE:"
+// parseDraft extrait le modèle choisi (ligne MODELE, optionnelle), le titre
+// et le corps de la réponse formatée du LLM. En cas de format inattendu, le
+// corps complet est conservé et le titre est laissé vide — l'utilisateur
+// édite de toute façon le brouillon avant soumission (SPEC §Edge Cases :
+// échec de génération du brouillon → brouillon vide éditable).
+func parseDraft(content string) (title string, body string, templateName string) {
+	const templatePrefix = "MODELE:"
+	const titlePrefix = "TITRE:"
 	const sep = "\n---\n"
 
-	if !strings.HasPrefix(strings.TrimSpace(content), prefix) {
-		return "", strings.TrimSpace(content), nil
+	trimmed := strings.TrimSpace(content)
+	if rest, ok := strings.CutPrefix(trimmed, templatePrefix); ok {
+		line, remainder, _ := strings.Cut(rest, "\n")
+		templateName = strings.TrimSpace(line)
+		trimmed = strings.TrimSpace(remainder)
 	}
 
-	parts := strings.SplitN(content, sep, 2)
+	if !strings.HasPrefix(trimmed, titlePrefix) {
+		return "", trimmed, templateName
+	}
+
+	parts := strings.SplitN(trimmed, sep, 2)
 	firstLine, rest := parts[0], ""
 	if len(parts) == 2 {
 		rest = parts[1]
 	}
 
-	title = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(firstLine), prefix))
+	title = strings.TrimSpace(strings.TrimPrefix(firstLine, titlePrefix))
 	body = strings.TrimSpace(rest)
-	return title, body, nil
+	return title, body, templateName
 }

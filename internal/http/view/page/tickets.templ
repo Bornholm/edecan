@@ -79,10 +79,36 @@ templ Tickets(props TicketsProps) {
 	}
 }
 
+// TicketTemplateOption est une entrée du sélecteur de modèle : Name est
+// l'identifiant technique soumis avec le formulaire, Label le libellé
+// affiché (cf. model.TicketTemplate.Label, jamais vide après le registre).
+type TicketTemplateOption struct {
+	Name  string
+	Label string
+}
+
+// NewTicketFormProps configure le formulaire de création directe de ticket
+// (cf. NewTicketModal, NewTicketFormFragment).
+type NewTicketFormProps struct {
+	ProjectSlug  string
+	ErrorMessage string
+	// Templates liste les modèles de tickets proposés au demandeur
+	// (cf. service.TicketService.CandidateTemplates) — vide, le sélecteur de
+	// modèle n'est pas affiché.
+	Templates []TicketTemplateOption
+	// Template est le nom du modèle sélectionné ("" = aucun) ; son squelette
+	// préremplit Body via NewTicketFormHandler à chaque changement de
+	// sélection, et son nom est soumis avec le formulaire pour appliquer ses
+	// tags au ticket créé.
+	Template string
+	Title    string
+	Body     string
+}
+
 // NewTicketModal ouvre la fenêtre « Nouveau ticket » : chrome de la modale
 // (titre, fermeture) autour du formulaire de création directe
 // (SPEC §Tickets, point 20 ; cf. maquette, même schéma que HandoverModal).
-templ NewTicketModal(projectSlug, errorMessage string) {
+templ NewTicketModal(props NewTicketFormProps) {
 	<div class="edc-modal-backdrop">
 		<div class="edc-modal">
 			<div class="edc-modal__header">
@@ -96,7 +122,7 @@ templ NewTicketModal(projectSlug, errorMessage string) {
 				</button>
 			</div>
 			<div id="new-ticket-modal-body" class="edc-modal__body">
-				@NewTicketFormFragment(projectSlug, errorMessage)
+				@NewTicketFormFragment(props)
 			</div>
 		</div>
 	</div>
@@ -104,22 +130,47 @@ templ NewTicketModal(projectSlug, errorMessage string) {
 
 // NewTicketFormFragment est le formulaire de création directe de ticket
 // (SPEC §Tickets, point 20), soumis en AJAX et réaffiché tel quel par
-// CreateTicket en cas d'erreur de validation (cf. NewTicketModal).
-templ NewTicketFormFragment(projectSlug, errorMessage string) {
-	if errorMessage != "" {
+// CreateTicket en cas d'erreur de validation (cf. NewTicketModal). Le
+// sélecteur de modèle recharge le fragment via NewTicketFormHandler à chaque
+// changement : le corps est alors prérempli côté serveur avec le squelette du
+// modèle choisi (le titre saisi est préservé via hx-include, le corps est
+// volontairement remplacé — choisir son modèle se fait avant de rédiger).
+templ NewTicketFormFragment(props NewTicketFormProps) {
+	if props.ErrorMessage != "" {
 		<div style="margin-bottom:var(--space-3);">
-			@component.Toast(component.ToastProps{Variant: component.ToastError, Message: errorMessage})
+			@component.Toast(component.ToastProps{Variant: component.ToastError, Message: props.ErrorMessage})
 		</div>
 	}
 	<form
 		enctype="multipart/form-data"
-		hx-post={ string(templ.SafeURL("/projects/" + projectSlug + "/tickets")) }
+		hx-post={ string(templ.SafeURL("/projects/" + props.ProjectSlug + "/tickets")) }
 		hx-target="#new-ticket-modal-body"
 		hx-swap="innerHTML"
 	>
-		@component.Input(component.InputProps{ID: "new-ticket-title", Name: "title", Label: "Titre", Required: true})
+		if len(props.Templates) > 0 {
+			<div class="edc-field" style="margin-bottom:var(--space-3);">
+				<label for="new-ticket-template" class="edc-field__label">Modèle</label>
+				<select
+					id="new-ticket-template"
+					name="template"
+					class="edc-input"
+					hx-get={ string(templ.SafeURL("/projects/" + props.ProjectSlug + "/tickets/new")) }
+					hx-trigger="change"
+					hx-target="#new-ticket-modal-body"
+					hx-swap="innerHTML"
+					hx-include="#new-ticket-title"
+				>
+					<option value="">Aucun modèle</option>
+					for _, option := range props.Templates {
+						<option value={ option.Name } selected?={ option.Name == props.Template }>{ option.Label }</option>
+					}
+				</select>
+				<p class="edc-field__helper">La description est préremplie avec le squelette du modèle choisi.</p>
+			</div>
+		}
+		@component.Input(component.InputProps{ID: "new-ticket-title", Name: "title", Label: "Titre", Value: props.Title, Required: true})
 		<div style="margin-top:var(--space-3);">
-			@component.Textarea(component.TextareaProps{ID: "new-ticket-body", Name: "body", Label: "Description (Markdown)", Rows: 6, Required: true})
+			@component.Textarea(component.TextareaProps{ID: "new-ticket-body", Name: "body", Label: "Description (Markdown)", Value: props.Body, Rows: 6, Required: true})
 		</div>
 		<div id="new-ticket-attachments-preview" class="edc-ticket-composer__attachments"></div>
 		<div class="edc-modal__footer edc-modal__footer--flush edc-modal__footer--split">

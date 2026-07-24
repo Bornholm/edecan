@@ -133,9 +133,58 @@ attachment_stores:
   #     access_key: "${EDECAN_S3_ACCESS_KEY}"
   #     secret_key: "${EDECAN_S3_SECRET_KEY}"
 
+# ticket_templates (optionnel) : modèles de tickets réutilisables (rapport de
+# bug, demande d'évolution…), référencés par nom depuis un backend de tickets
+# (ticket_backends[].ticket_templates) ou une persona
+# (personas[].ticket_templates).
+#
+#   label (optionnel) — libellé présenté aux utilisateurs (sélecteur de modèle
+#     du formulaire « Nouveau ticket ») à la place de l'identifiant technique
+#     name, utilisé si omis.
+#   body — squelette Markdown du ticket. Lors du « Transformer en ticket »,
+#     l'agent choisit parmi les modèles proposés celui qui correspond le mieux
+#     à la conversation, puis structure le brouillon selon ce squelette
+#     (sections conservées et remplies à partir des échanges).
+#   tags (optionnel) — étiquettes apposées côté backend (labels Gitea/GitHub)
+#     sur tout ticket créé avec ce modèle, en plus de celles du backend. Les
+#     étiquettes manquantes sont créées automatiquement dans le dépôt.
+ticket_templates:
+  - name: rapport-bug
+    label: "Rapport de bug"
+    body: |
+      ## Contexte
+
+      ## Étapes de reproduction
+
+      ## Comportement attendu
+
+      ## Comportement observé
+    tags:
+      - bug
+  - name: demande-evolution
+    label: "Demande d'évolution"
+    body: |
+      ## Besoin
+
+      ## Bénéfice attendu
+
+      ## Solution envisagée (optionnel)
+    tags:
+      - enhancement
+
 ticket_backends:
   - name: gitea-principal
     type: gitea
+    # ticket_templates (optionnel) : modèles proposés à l'agent pour les
+    # tickets créés via ce backend — il choisit le plus adapté à la
+    # conversation lors du handover.
+    ticket_templates:
+      - rapport-bug
+      - demande-evolution
+    # tags (optionnel) : étiquettes apposées sur TOUT ticket créé via edecán
+    # sur ce backend, quel que soit le modèle retenu.
+    tags:
+      - via-edecan
     gitea:
       base_url: "${EDECAN_GITEA_BASE_URL}"
       token: "${EDECAN_GITEA_TOKEN}"
@@ -197,6 +246,11 @@ projects:
 # d'un serveur déjà déclaré par l'agent est ignoré (l'agent fait autorité), tout
 # comme un doublon entre deux personas correspondantes. Au moins l'un de
 # `prompt` ou `mcp_servers` doit être renseigné.
+#
+# Enfin, une persona peut proposer des modèles de tickets supplémentaires
+# (`ticket_templates`, référencés par nom) : ils s'ajoutent à ceux du backend
+# du projet pour les utilisateurs correspondants, avec la même règle de fusion
+# que les serveurs MCP (un modèle homonyme d'un modèle du backend est ignoré).
 personas:
   - name: client-premium
     prompt: |
@@ -208,6 +262,10 @@ personas:
     # listés (par slug). Omis ⇒ la persona s'applique à tous les projets.
     projects:
       - support-app
+    # Modèles de tickets réservés à cette persona, proposés à l'agent en plus
+    # de ceux du backend lors du « Transformer en ticket ».
+    # ticket_templates:
+    #   - demande-premium
   - name: interne
     prompt: |
       L'utilisateur fait partie de l'équipe interne : tu peux employer un

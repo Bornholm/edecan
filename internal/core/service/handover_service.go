@@ -39,54 +39,60 @@ func NewHandoverService(
 
 // GenerateDraft génère, via le LLM, un brouillon de ticket (titre + corps
 // Markdown) à partir des échanges de la session — éditable par le User avant
-// soumission (SPEC §Handover, points 14-15).
-func (s *HandoverService) GenerateDraft(ctx context.Context, sessionID model.SessionID, userID model.UserID) (title string, body string, err error) {
-	sess, err := getOwnedSession(ctx, s.sessions, sessionID, userID)
+// soumission (SPEC §Handover, points 14-15). Si des modèles de tickets sont
+// configurés pour le demandeur (cf. TicketService.CandidateTemplates),
+// l'agent choisit le plus adapté à la conversation : son nom est retourné
+// dans templateName, à re-transmettre à Submit pour que les tags du modèle
+// s'appliquent au ticket créé.
+func (s *HandoverService) GenerateDraft(ctx context.Context, sessionID model.SessionID, requester *model.User) (title string, body string, templateName string, err error) {
+	sess, err := getOwnedSession(ctx, s.sessions, sessionID, requester.ID)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
 	project, ok := s.projects[sess.ProjectID]
 	if !ok {
-		return "", "", ErrNotFound
+		return "", "", "", ErrNotFound
 	}
 	agent, ok := s.agents[project.AgentID]
 	if !ok {
-		return "", "", ErrNotFound
+		return "", "", "", ErrNotFound
 	}
 	chatAgent, ok := s.chatAgents[project.AgentID]
 	if !ok {
-		return "", "", ErrNotFound
+		return "", "", "", ErrNotFound
 	}
 
 	history, err := s.messages.ListBySession(ctx, sessionID)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	full := make([]model.Message, 0, len(history))
 	for _, m := range history {
 		full = append(full, *m)
 	}
 
-	title, body, err = chatAgent.DraftTicket(ctx, agent, full)
+	candidates := s.tickets.CandidateTemplates(sess.ProjectID, requester)
+	title, body, templateName, err = chatAgent.DraftTicket(ctx, agent, full, candidates)
 	if err != nil {
 		// Brouillon vide éditable + erreur non bloquante
 		// (SPEC §Edge Cases : échec de génération du brouillon).
-		return "", "", err
+		return "", "", "", err
 	}
-	return title, body, nil
+	return title, body, templateName, nil
 }
 
 // Submit crée le ticket à partir du brouillon validé/édité par le User, et
 // lie la session au ticket créé — la session reste éditable
-// (SPEC §Handover, points 16, 18-19).
-func (s *HandoverService) Submit(ctx context.Context, sessionID model.SessionID, requester *model.User, title, body string) (*model.Ticket, error) {
+// (SPEC §Handover, points 16, 18-19). templateName est le modèle retenu lors
+// de la génération du brouillon (cf. GenerateDraft), transmis pour les tags.
+func (s *HandoverService) Submit(ctx context.Context, sessionID model.SessionID, requester *model.User, title, body, templateName string) (*model.Ticket, error) {
 	sess, err := getOwnedSession(ctx, s.sessions, sessionID, requester.ID)
 	if err != nil {
 		return nil, err
 	}
 
-	ticket, _, err := s.tickets.CreateDirect(ctx, sess.ProjectID, requester, title, body, &sessionID)
+	ticket, _, err := s.tickets.CreateDirect(ctx, sess.ProjectID, requester, title, body, &sessionID, templateName)
 	if err != nil {
 		return nil, err
 	}

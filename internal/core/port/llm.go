@@ -94,7 +94,13 @@ type ChatAgent interface {
 
 	// DraftTicket génère un brouillon de ticket (titre + corps Markdown) à
 	// partir des échanges d'une session (SPEC §Handover, point 14).
-	DraftTicket(ctx context.Context, agent model.Agent, history []model.Message) (title string, body string, err error)
+	// candidates liste les modèles de tickets proposés (rapport de bug,
+	// demande d'évolution… — cf. model.TicketPolicy.CandidateTemplates) :
+	// l'agent choisit celui qui correspond le mieux à la conversation,
+	// structure le corps selon son squelette et retourne son nom dans
+	// templateName — vide si candidates est vide ou si la réponse ne permet
+	// pas d'identifier un candidat légitime.
+	DraftTicket(ctx context.Context, agent model.Agent, history []model.Message, candidates []model.TicketTemplate) (title string, body string, templateName string, err error)
 
 	// ForgetSession libère toute ressource associée à sessionID (ex. une
 	// connexion MCP ouverte pour cette session, cf. MCPIdentity.SessionID) —

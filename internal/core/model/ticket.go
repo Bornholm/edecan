@@ -56,6 +56,11 @@ type NewTicket struct {
 	Body  string // Markdown, métadonnées demandeur incluses (point 17)
 	Owner UserID // demandeur réel — tracé en métadonnées, le ticket est créé
 	// sous le compte technique côté backend (SPEC §Glossaire : Compte technique).
+
+	// Labels sont les étiquettes à apposer sur le ticket côté backend,
+	// dérivées de la configuration (tags du backend + tags du modèle de
+	// ticket, cf. TicketPolicy.TagsFor) — jamais choisies par le LLM.
+	Labels []string
 }
 
 // NewComment décrit l'ajout d'un commentaire.

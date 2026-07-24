@@ -16,18 +16,62 @@ import (
 // l'autorisation (cloisonnement User/Support) et la tenue du mapping local.
 type TicketService struct {
 	backends map[model.TicketBackendID]port.TicketBackend
+	// policies porte les réglages de création dérivés de la configuration de
+	// chaque backend : modèles de tickets proposés et tags systématiques
+	// (cf. model.TicketPolicy).
+	policies map[model.TicketBackendID]model.TicketPolicy
 	mappings port.TicketMappingRepository
 	sessions port.SessionRepository
 	projects map[model.ProjectID]model.Project
+	// personas et matchEmail résolvent les modèles de tickets additionnels
+	// d'un demandeur (cf. CandidateTemplates) — même mécanique que
+	// ChatService pour l'enrichissement du prompt système.
+	personas   model.Personas
+	matchEmail func(email, pattern string) bool
 }
 
 func NewTicketService(
 	backends map[model.TicketBackendID]port.TicketBackend,
+	policies map[model.TicketBackendID]model.TicketPolicy,
 	mappings port.TicketMappingRepository,
 	sessions port.SessionRepository,
 	projects map[model.ProjectID]model.Project,
+	personas model.Personas,
+	matchEmail func(email, pattern string) bool,
 ) *TicketService {
-	return &TicketService{backends: backends, mappings: mappings, sessions: sessions, projects: projects}
+	return &TicketService{
+		backends:   backends,
+		policies:   policies,
+		mappings:   mappings,
+		sessions:   sessions,
+		projects:   projects,
+		personas:   personas,
+		matchEmail: matchEmail,
+	}
+}
+
+// matchedPersonas retourne les personas correspondant au demandeur pour le
+// projet, dans l'ordre de déclaration (cf. model.Personas.Resolve).
+func (s *TicketService) matchedPersonas(projectID model.ProjectID, requester *model.User) model.Personas {
+	if s.matchEmail == nil {
+		return nil
+	}
+	return s.personas.Resolve(projectID, func(pattern string) bool {
+		return s.matchEmail(requester.Email, pattern)
+	})
+}
+
+// CandidateTemplates retourne les modèles de tickets proposés au demandeur
+// pour le projet : ceux du backend du projet complétés de ceux de ses
+// personas (cf. model.TicketPolicy.CandidateTemplates). Vide si le projet n'a
+// pas de backend ou qu'aucun modèle n'est configuré.
+func (s *TicketService) CandidateTemplates(projectID model.ProjectID, requester *model.User) []model.TicketTemplate {
+	project, ok := s.projects[projectID]
+	if !ok {
+		return nil
+	}
+	policy := s.policies[project.TicketBackend]
+	return policy.CandidateTemplates(s.matchedPersonas(projectID, requester))
 }
 
 func (s *TicketService) backendFor(projectID model.ProjectID) (port.TicketBackend, model.Project, error) {
@@ -71,16 +115,25 @@ func SplitRequesterMetadata(body string) (cleanBody, name, email string, ok bool
 // CreateDirect crée un ticket — création directe (sessionID nil) ou handover
 // (sessionID renseigné) — sous le compte technique, et enregistre le mapping
 // local (SPEC §Tickets, point 20 ; §Handover, points 16-18).
-func (s *TicketService) CreateDirect(ctx context.Context, projectID model.ProjectID, requester *model.User, title, body string, sessionID *model.SessionID) (*model.Ticket, *model.TicketMapping, error) {
+//
+// templateName désigne le modèle de ticket retenu (choisi par l'agent lors du
+// handover, cf. HandoverService) parmi les candidats du demandeur — ses tags
+// s'ajoutent alors à ceux du backend sur le ticket créé. Vide ou inconnu des
+// candidats, seuls les tags du backend s'appliquent.
+func (s *TicketService) CreateDirect(ctx context.Context, projectID model.ProjectID, requester *model.User, title, body string, sessionID *model.SessionID, templateName string) (*model.Ticket, *model.TicketMapping, error) {
 	backend, project, err := s.backendFor(projectID)
 	if err != nil {
 		return nil, nil, err
 	}
 
+	policy := s.policies[project.TicketBackend]
+	candidates := policy.CandidateTemplates(s.matchedPersonas(projectID, requester))
+
 	ticket, err := backend.Create(ctx, model.NewTicket{
-		Title: title,
-		Body:  appendRequesterMetadata(body, requester),
-		Owner: requester.ID,
+		Title:  title,
+		Body:   appendRequesterMetadata(body, requester),
+		Owner:  requester.ID,
+		Labels: policy.TagsFor(model.TemplateByName(candidates, templateName)),
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("création du ticket: %w", err)

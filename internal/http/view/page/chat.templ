@@ -381,8 +381,10 @@ templ HandoverModal(projectSlug, sessionID string) {
 // HandoverDraftFragment remplace l'état de chargement de la modale par le
 // brouillon généré, éditable avant soumission (SPEC §Handover, points 14-15).
 // Réutilisé tel quel pour réafficher une erreur de validation après
-// soumission (cf. HandoverSubmit).
-templ HandoverDraftFragment(projectSlug, sessionID, title, body, errorMessage string) {
+// soumission (cf. HandoverSubmit). templateName est le modèle de ticket
+// retenu par l'agent (vide si aucun) : reconduit en champ caché jusqu'à la
+// soumission, il détermine les tags apposés au ticket créé.
+templ HandoverDraftFragment(projectSlug, sessionID, title, body, templateName, errorMessage string) {
 	if errorMessage != "" {
 		<div style="margin-bottom:var(--space-3);">
 			@component.Toast(component.ToastProps{Variant: component.ToastWarning, Message: errorMessage})
@@ -393,6 +395,7 @@ templ HandoverDraftFragment(projectSlug, sessionID, title, body, errorMessage st
 		hx-target="#handover-modal-body"
 		hx-swap="innerHTML"
 	>
+		<input type="hidden" name="template" value={ templateName }/>
 		@component.Input(component.InputProps{ID: "draft-title", Name: "title", Label: "Titre", Value: title, Required: true})
 		<div style="margin-top:var(--space-3);">
 			@component.Textarea(component.TextareaProps{ID: "draft-body", Name: "body", Label: "Corps (Markdown)", Value: body, Rows: 12, Required: true, Mono: true})

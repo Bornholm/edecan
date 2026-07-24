@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
@@ -143,10 +144,35 @@ func (c *Config) Validate() error {
 		stores[s.Name] = struct{}{}
 	}
 
+	templates := make(map[string]struct{}, len(c.TicketTemplates))
+	for _, t := range c.TicketTemplates {
+		if t.Name == "" {
+			return fmt.Errorf("un modèle de ticket sans nom a été déclaré")
+		}
+		if _, dup := templates[t.Name]; dup {
+			return fmt.Errorf("modèle de ticket %q: nom dupliqué", t.Name)
+		}
+		if t.Body == "" {
+			return fmt.Errorf("modèle de ticket %q: body requis", t.Name)
+		}
+		if slices.Contains(t.Tags, "") {
+			return fmt.Errorf("modèle de ticket %q: tag vide", t.Name)
+		}
+		templates[t.Name] = struct{}{}
+	}
+
 	backends := make(map[string]struct{}, len(c.TicketBackends))
 	for _, b := range c.TicketBackends {
 		if b.Name == "" {
 			return fmt.Errorf("un backend de tickets sans nom a été déclaré")
+		}
+		for _, name := range b.TicketTemplates {
+			if _, ok := templates[name]; !ok {
+				return fmt.Errorf("backend %q: ticket_template %q introuvable", b.Name, name)
+			}
+		}
+		if slices.Contains(b.Tags, "") {
+			return fmt.Errorf("backend %q: tag vide", b.Name)
 		}
 		switch b.Type {
 		case "gitea", "github", "redmine", "sqlite":
@@ -246,6 +272,13 @@ func (c *Config) Validate() error {
 		for _, slug := range p.Projects {
 			if _, ok := slugs[slug]; !ok {
 				return fmt.Errorf("persona %q: projet %q introuvable", p.Name, slug)
+			}
+		}
+		// ticket_templates est optionnel ; renseigné, chaque nom doit
+		// référencer un modèle déclaré dans ticket_templates.
+		for _, name := range p.TicketTemplates {
+			if _, ok := templates[name]; !ok {
+				return fmt.Errorf("persona %q: ticket_template %q introuvable", p.Name, name)
 			}
 		}
 	}
