@@ -1,0 +1,29 @@
+# Edecán
+
+_Un aide de camp pour votre support utilisateur._
+
+> **Avertissement**
+>
+> Edecán est en développement actif. L'API et le format de configuration peuvent changer sans préavis.
+
+## Fonctionnalités
+
+- Chat de support tenu par des agents LLM configurables, avec outils MCP. Chaque session de chat ouvre sa propre connexion MCP, ce qui permet de cloisonner les ressources des serveurs, un bac à sable shell par session par exemple.
+- Escalade vers un backend de tickets [Gitea](https://gitea.io) ou [GitHub](https://github.com). Le backend reste l'unique source de vérité, Edecán ne stocke aucun contenu de ticket.
+- Authentification OIDC/OAuth2. Le rôle de chacun (`user` ou `support`) se déduit d'un pattern d'email. Un utilisateur ne voit que ses propres sessions, le support voit tout le projet.
+- Tout se configure dans un fichier YAML. Les secrets passent par des variables d'environnement interpolées au chargement.
+- Un seul binaire Go à déployer. SQLite embarqué sans CGO, HTML rendu côté serveur avec [templ](https://templ.guide) et HTMX, pas de SPA.
+
+## Démarrage rapide
+
+```bash
+make config.yaml   # copie config.yaml.dist, à adapter
+# créer un .env avec les variables référencées dans config.yaml
+make run           # génère les templates puis lance le serveur
+```
+
+Pour le développement, `make watch` relance le serveur à chaque modification.
+
+## Licence
+
+[AGPL-3.0](LICENCE.md)
