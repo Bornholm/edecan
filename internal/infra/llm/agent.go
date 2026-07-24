@@ -20,9 +20,21 @@ import (
 // en balisage d'appel d'outil au format texte qui fuite dans la réponse — on
 // demande explicitement à l'agent de conclure avec les informations dont il
 // dispose, en signalant ce qui manque.
-const forceAnswerInstruction = "Tu as atteint la limite d'appels d'outils disponibles. " +
-	"Utilise les informations déjà collectées pour répondre maintenant à ma demande, même partiellement. " +
-	"Si certaines informations te manquent, indique-le explicitement dans ta réponse. N'appelle plus aucun outil."
+//
+// La formulation est délibérément restrictive : « réponds avec ce que tu as »
+// est, sur une demande de citation (« montre le code exact »), une incitation
+// directe à combler le manque en fabriquant un extrait plausible — d'autant
+// plus que le plafond est atteint précisément quand les outils n'ont pas
+// trouvé. L'aveu d'échec doit donc être présenté comme la conclusion attendue,
+// pas comme un repli à mentionner en passant.
+const forceAnswerInstruction = "Tu as atteint la limite d'appels d'outils disponibles. N'appelle plus aucun outil. " +
+	"Conclus maintenant à partir des seuls résultats d'outils déjà obtenus. " +
+	"N'affirme aucun fait, ne cite aucun extrait, aucun nom de symbole et aucun chemin de fichier " +
+	"qui ne figure pas littéralement dans ces résultats : ne complète pas, ne reconstruis pas et " +
+	"ne déduis pas par analogie ce que les outils n'ont pas retourné. " +
+	"Si ce qui t'a été demandé ne s'y trouve pas, réponds que tu ne l'as pas trouvé et indique ce que tu as cherché — " +
+	"c'est une réponse valide et préférable à une réponse plausible mais invérifiable. " +
+	"Une recherche infructueuse ne prouve pas l'inexistence de ce qui est cherché : ne conclus jamais qu'une chose n'existe pas."
 
 // ChatAgent implémente port.ChatAgent au-dessus d'un llm.Client genai.
 //
