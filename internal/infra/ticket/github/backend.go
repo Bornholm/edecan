@@ -143,8 +143,9 @@ func (b *Backend) commentURL(commentID string) string {
 }
 
 // do exécute une requête JSON authentifiée et décode la réponse dans out
-// (si non nil). Retourne port.ErrTicketNotFound sur 404 (SPEC §Edge Cases :
-// issue supprimée mais mapping local présent).
+// (si non nil). Retourne port.ErrTicketNotFound sur 404 ou 410 (SPEC §Edge
+// Cases : issue supprimée mais mapping local présent — GitHub répond 410 Gone
+// pour une issue supprimée, 404 pour une référence n'ayant jamais existé).
 func (b *Backend) do(ctx context.Context, method, reqURL string, body, out any) error {
 	var reader io.Reader
 	if body != nil {
@@ -170,7 +171,10 @@ func (b *Backend) do(ctx context.Context, method, reqURL string, body, out any) 
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusNotFound {
+	// 404 (jamais existé côté API) comme 410 (issue supprimée : GitHub renvoie
+	// « This issue was deleted » avec ce code) signalent tous deux un ticket
+	// mappé localement mais absent du backend (SPEC §Edge Cases).
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
 		return port.ErrTicketNotFound
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

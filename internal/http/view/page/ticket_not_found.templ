@@ -1,0 +1,65 @@
+package page
+
+import (
+	"edecan/internal/http/view/component"
+	"edecan/internal/http/view/layout"
+)
+
+// TicketNotFoundProps configure TicketNotFound.
+type TicketNotFoundProps struct {
+	ProjectSlug     string
+	ProjectName     string
+	UserDisplayName string
+	UserRoleLabel   string
+	Projects        []layout.ProjectOption
+	Ref             string
+	// Cards alimente le rail latéral (mêmes tickets que la liste — vue
+	// maître/détail, cf. maquette). Le ticket courant y apparaît marqué
+	// « introuvable dans le backend » (cf. fetchTicketCards).
+	Cards             []component.TicketCardProps
+	ActiveTicketCount int
+}
+
+// TicketNotFound s'affiche quand un ticket, encore référencé localement, a été
+// supprimé côté backend (SPEC §Edge Cases : issue supprimée, mapping
+// orphelin). Plutôt qu'une « erreur interne » opaque, on explique la situation
+// et on propose de purger la référence locale devenue inutile.
+templ TicketNotFound(props TicketNotFoundProps) {
+	@layout.Shell(layout.ShellProps{
+		Title:             "Ticket #" + props.Ref + " introuvable",
+		UserDisplayName:   props.UserDisplayName,
+		UserRoleLabel:     props.UserRoleLabel,
+		ProjectName:       props.ProjectName,
+		ProjectSlug:       props.ProjectSlug,
+		Projects:          props.Projects,
+		ActiveNav:         "tickets",
+		HasTickets:        true,
+		ActiveTicketCount: props.ActiveTicketCount,
+		Sidebar:           ticketsSidebar(props.ProjectSlug, props.Cards),
+	}) {
+		<div class="edc-empty">
+			<div class="edc-empty__icon">
+				<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+					<circle cx="12" cy="12" r="10"></circle>
+					<path d="M12 8v4M12 16h.01"></path>
+				</svg>
+			</div>
+			<div class="edc-empty__title">Ticket #{ props.Ref } introuvable</div>
+			<div class="edc-empty__subtitle">
+				Ce ticket a été supprimé côté backend et n'existe plus.
+				Seule une référence locale subsiste ; vous pouvez la supprimer pour
+				retirer ce ticket de votre liste.
+			</div>
+			<form
+				method="post"
+				action={ templ.SafeURL("/projects/" + props.ProjectSlug + "/tickets/" + props.Ref + "/delete") }
+				onsubmit="return confirm('Supprimer la référence locale de ce ticket ? Cette action est irréversible.')"
+				style="margin-top:var(--space-4);"
+			>
+				@component.Button(component.ButtonProps{Variant: component.ButtonDanger, Size: component.ButtonSm, Type: "submit"}) {
+					Supprimer la référence locale
+				}
+			</form>
+		</div>
+	}
+}

@@ -54,6 +54,11 @@ type TicketMappingRepository interface {
 	// appliqué par l'appelant (couche service), pas par cette interface.
 	ListByProjectAndUser(ctx context.Context, p model.ProjectID, u model.UserID) ([]*model.TicketMapping, error)
 	ListByProject(ctx context.Context, p model.ProjectID) ([]*model.TicketMapping, error)
+	// Delete supprime définitivement le mapping — utilisé pour purger la
+	// référence locale d'un ticket supprimé côté backend (SPEC §Edge Cases :
+	// mapping orphelin). L'appelant (couche service) DOIT avoir vérifié
+	// l'autorisation au préalable.
+	Delete(ctx context.Context, id model.TicketMappingID) error
 }
 
 // ShareRepository persiste les partages publics de conversation. La résolution

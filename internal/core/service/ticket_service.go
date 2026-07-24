@@ -17,15 +17,17 @@ import (
 type TicketService struct {
 	backends map[model.TicketBackendID]port.TicketBackend
 	mappings port.TicketMappingRepository
+	sessions port.SessionRepository
 	projects map[model.ProjectID]model.Project
 }
 
 func NewTicketService(
 	backends map[model.TicketBackendID]port.TicketBackend,
 	mappings port.TicketMappingRepository,
+	sessions port.SessionRepository,
 	projects map[model.ProjectID]model.Project,
 ) *TicketService {
-	return &TicketService{backends: backends, mappings: mappings, projects: projects}
+	return &TicketService{backends: backends, mappings: mappings, sessions: sessions, projects: projects}
 }
 
 func (s *TicketService) backendFor(projectID model.ProjectID) (port.TicketBackend, model.Project, error) {
@@ -147,6 +149,35 @@ func (s *TicketService) GetMapping(ctx context.Context, projectID model.ProjectI
 		return nil, err
 	}
 	return mapping, nil
+}
+
+// DeleteMapping purge la référence locale d'un ticket supprimé côté backend
+// (SPEC §Edge Cases : issue supprimée, mapping orphelin). L'autorisation est
+// la même que pour la lecture (un User ne purge que les siens, un Support ceux
+// du projet). Si le mapping provient d'un handover de session, le lien de la
+// session vers ce ticket est également retiré — sans quoi la session
+// afficherait un lien mort et resterait indéfiniment insupprimable.
+func (s *TicketService) DeleteMapping(ctx context.Context, projectID model.ProjectID, requester *model.User, role model.Role, ref model.TicketRef) error {
+	mapping, _, err := s.authorize(ctx, projectID, requester, role, ref)
+	if err != nil {
+		return err
+	}
+	if err := s.mappings.Delete(ctx, mapping.ID); err != nil {
+		return err
+	}
+	if mapping.SessionID != nil {
+		session, err := s.sessions.FindByID(ctx, *mapping.SessionID)
+		if err != nil {
+			return fmt.Errorf("lecture de la session liée au ticket %s: %w", ref, err)
+		}
+		if session != nil && session.ConvertedTicketRef != nil && *session.ConvertedTicketRef == ref {
+			session.UnlinkTicket()
+			if err := s.sessions.Save(ctx, session); err != nil {
+				return fmt.Errorf("dissociation de la session du ticket %s: %w", ref, err)
+			}
+		}
+	}
+	return nil
 }
 
 // AddComment propage un commentaire Markdown vers le backend

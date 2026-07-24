@@ -67,6 +67,13 @@ func (r *ticketMappingRepository) ListByProject(ctx context.Context, p model.Pro
 	return ticketMappingsFromRows(rows), nil
 }
 
+func (r *ticketMappingRepository) Delete(ctx context.Context, id model.TicketMappingID) error {
+	if err := r.db.WithContext(ctx).Delete(&TicketMappingRow{}, uint(id)).Error; err != nil {
+		return fmt.Errorf("suppression ticket mapping: %w", err)
+	}
+	return nil
+}
+
 func ticketMappingsFromRows(rows []TicketMappingRow) []*model.TicketMapping {
 	mappings := make([]*model.TicketMapping, 0, len(rows))
 	for _, row := range rows {

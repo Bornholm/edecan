@@ -69,7 +69,7 @@ func main() {
 
 	authService := service.NewAuthService(users)
 	chatService := service.NewChatService(sessions, messages, relevanceFlags, reg.ProjectByID, reg.Agents, reg.ChatAgents, reg.Personas, auth.MatchesPattern)
-	ticketService := service.NewTicketService(reg.TicketBackends, ticketMappings, reg.ProjectByID)
+	ticketService := service.NewTicketService(reg.TicketBackends, ticketMappings, sessions, reg.ProjectByID)
 	handoverService := service.NewHandoverService(sessions, messages, reg.ProjectByID, reg.Agents, reg.ChatAgents, ticketService)
 	relevanceService := service.NewRelevanceService(sessions, relevanceFlags)
 	shareService := service.NewShareService(shares, sessions, messages)
@@ -140,6 +140,7 @@ func main() {
 	protected.HandleFunc("GET /projects/{slug}/tickets/{ref}", h.TicketDetailHandler)
 	protected.HandleFunc("POST /projects/{slug}/tickets/{ref}/comments", h.AddCommentHandler)
 	protected.HandleFunc("POST /projects/{slug}/tickets/{ref}/status", h.SetStatusHandler)
+	protected.HandleFunc("POST /projects/{slug}/tickets/{ref}/delete", h.DeleteTicketMappingHandler)
 	protected.HandleFunc("GET /projects/{slug}/tickets/{ref}/attachments/{id}", h.DownloadAttachmentHandler)
 
 	mux.Handle("/", auth.RequireAuth(sessionStore)(protected))

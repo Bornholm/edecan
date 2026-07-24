@@ -311,7 +311,10 @@ func (h *Handlers) TicketDetailHandler(w http.ResponseWriter, r *http.Request) {
 	ticket, err := h.TicketService.Get(ctx, project.ID, user, role, ref)
 	if err != nil {
 		if errors.Is(err, port.ErrTicketNotFound) {
-			http.Error(w, "ticket introuvable dans le backend", http.StatusNotFound)
+			// Ticket supprimé côté backend mais mapping local encore présent :
+			// page dédiée proposant de purger la référence locale, plutôt qu'une
+			// « erreur interne » opaque (SPEC §Edge Cases).
+			h.renderTicketNotFound(w, r, slug, project, user, role, ref)
 			return
 		}
 		writeServiceError(w, r, err)
@@ -392,6 +395,54 @@ func (h *Handlers) TicketDetailHandler(w http.ResponseWriter, r *http.Request) {
 		CanClose:  true,
 		CanReopen: role == model.RoleSupport,
 	}))
+}
+
+// renderTicketNotFound affiche la page dédiée à un ticket supprimé côté
+// backend mais encore référencé localement (SPEC §Edge Cases). Le rail latéral
+// reste alimenté — fetchTicketCards traite gracieusement le ticket orphelin —
+// et propose la purge de la référence locale.
+func (h *Handlers) renderTicketNotFound(w http.ResponseWriter, r *http.Request, slug string, project model.Project, user *model.User, role model.Role, ref model.TicketRef) {
+	ctx := r.Context()
+	cards, err := h.ticketCards(ctx, slug, project, user, role, string(ref))
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNotFound)
+	render(w, r, page.TicketNotFound(page.TicketNotFoundProps{
+		ProjectSlug:       slug,
+		ProjectName:       project.Name,
+		UserDisplayName:   user.DisplayName,
+		UserRoleLabel:     userRoleLabel(role, project.Name),
+		Projects:          h.projectOptions(user),
+		Ref:               string(ref),
+		Cards:             cards,
+		ActiveTicketCount: countActiveTickets(cards),
+	}))
+}
+
+// DeleteTicketMappingHandler purge la référence locale d'un ticket supprimé
+// côté backend (SPEC §Edge Cases). L'autorisation (propriété du mapping) est
+// vérifiée par TicketService.DeleteMapping.
+func (h *Handlers) DeleteTicketMappingHandler(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	ref := model.TicketRef(r.PathValue("ref"))
+	user := currentUser(r)
+	ctx := r.Context()
+
+	project, role, err := h.ticketProjectAndRole(ctx, slug, user)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+
+	if err := h.TicketService.DeleteMapping(ctx, project.ID, user, role, ref); err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+
+	h.invalidateTicketCardsCache(project.ID, user.ID, role)
+	http.Redirect(w, r, fmt.Sprintf("/projects/%s/tickets", slug), http.StatusSeeOther)
 }
 
 // AddCommentHandler propage un commentaire vers le backend

@@ -32,3 +32,11 @@ func (s Session) HasBeenConvertedToTicket() bool {
 func (s *Session) LinkTicket(ref TicketRef) {
 	s.ConvertedTicketRef = &ref
 }
+
+// UnlinkTicket retire le lien vers le ticket — utilisé quand la référence
+// locale d'un ticket supprimé côté backend est purgée (cf.
+// TicketService.DeleteMapping) : la session redevient une simple conversation,
+// de nouveau supprimable et sans lien mort vers un ticket disparu.
+func (s *Session) UnlinkTicket() {
+	s.ConvertedTicketRef = nil
+}
