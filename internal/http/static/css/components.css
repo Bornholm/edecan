@@ -1616,6 +1616,25 @@ html[data-theme="light"] .edc-theme-icon--moon {
   gap: var(--space-3);
   width: 100%;
 }
+/* Libellé "Se connecter avec" au-dessus des boutons d'IdP, encadré de deux
+   filets horizontaux façon séparateur. */
+.edc-login__providers-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-wide);
+  color: var(--fg-3);
+}
+.edc-login__providers-label::before,
+.edc-login__providers-label::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border-default);
+}
 
 /* ── Empty state (ex. utilisateur sans projet associé) ── */
 .edc-empty-state__title {

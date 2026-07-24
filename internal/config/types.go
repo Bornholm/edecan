@@ -88,7 +88,10 @@ type ServerConfig struct {
 // internal/auth/github.go ; seul GitHub est implémenté pour l'instant
 // derrière ce type). Issuer est ignoré pour Type "oauth2".
 type IdPConfig struct {
-	Name         string `yaml:"name"`
+	Name string `yaml:"name"`
+	// Label est le libellé affiché sur le bouton de la page de connexion
+	// (ex. "GitHub", "SSO interne"). Si vide, Name est utilisé.
+	Label        string `yaml:"label"`
 	Type         string `yaml:"type"` // oidc (défaut) | oauth2
 	Issuer       string `yaml:"issuer"`
 	ClientID     string `yaml:"client_id"`

@@ -115,6 +115,7 @@ func Build(ctx context.Context, cfg *config.Config) (*Registry, error) {
 	for _, idp := range cfg.IdPs {
 		idpConfigs = append(idpConfigs, auth.IdPConfig{
 			Name:         idp.Name,
+			Label:        idp.Label,
 			Type:         idp.Type,
 			Issuer:       idp.Issuer,
 			ClientID:     idp.ClientID,

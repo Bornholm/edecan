@@ -29,7 +29,10 @@ type Identity struct {
 // l'échange OAuth2 "classique" (cf. github.go ; seul GitHub est implémenté
 // pour l'instant derrière ce type).
 type IdPConfig struct {
-	Name         string
+	Name string
+	// Label est le libellé affiché sur le bouton de la page de connexion.
+	// Si vide, Name est utilisé.
+	Label        string
 	Type         string // "oidc" (défaut) | "oauth2"
 	Issuer       string // ignoré pour Type "oauth2"
 	ClientID     string
@@ -52,6 +55,7 @@ const (
 // authorization code.
 type idP struct {
 	name     string
+	label    string
 	kind     idPKind
 	provider *oidc.Provider        // nil pour kind == idPKindGitHub
 	verifier *oidc.IDTokenVerifier // nil pour kind == idPKindGitHub
@@ -73,6 +77,10 @@ func NewManager(ctx context.Context, configs []IdPConfig) (*Manager, error) {
 	m := &Manager{idps: make(map[string]*idP, len(configs))}
 
 	for _, c := range configs {
+		label := c.Label
+		if label == "" {
+			label = c.Name
+		}
 		switch c.Type {
 		case "", "oidc":
 			provider, err := oidc.NewProvider(ctx, c.Issuer)
@@ -81,6 +89,7 @@ func NewManager(ctx context.Context, configs []IdPConfig) (*Manager, error) {
 			}
 			m.idps[c.Name] = &idP{
 				name:     c.Name,
+				label:    label,
 				kind:     idPKindOIDC,
 				provider: provider,
 				verifier: provider.Verifier(&oidc.Config{ClientID: c.ClientID}),
@@ -96,8 +105,9 @@ func NewManager(ctx context.Context, configs []IdPConfig) (*Manager, error) {
 			// Seul GitHub est implémenté derrière ce type pour l'instant —
 			// cf. IdPConfig.
 			m.idps[c.Name] = &idP{
-				name: c.Name,
-				kind: idPKindOAuth2,
+				name:  c.Name,
+				label: label,
+				kind:  idPKindOAuth2,
 				oauth2: oauth2.Config{
 					ClientID:     c.ClientID,
 					ClientSecret: c.ClientSecret,
@@ -114,15 +124,22 @@ func NewManager(ctx context.Context, configs []IdPConfig) (*Manager, error) {
 	return m, nil
 }
 
-// IdPNames retourne les noms des IdP enregistrés, pour l'affichage de la
+// IdPInfo décrit un IdP enregistré pour l'affichage : Name identifie l'IdP
+// dans les URLs (/auth/{name}/start), Label est le libellé du bouton.
+type IdPInfo struct {
+	Name  string
+	Label string
+}
+
+// IdPs retourne les IdP enregistrés (triés par nom), pour l'affichage de la
 // page de connexion (SPEC §Authentification, point 1 : plusieurs IdP).
-func (m *Manager) IdPNames() []string {
-	names := make([]string, 0, len(m.idps))
-	for name := range m.idps {
-		names = append(names, name)
+func (m *Manager) IdPs() []IdPInfo {
+	infos := make([]IdPInfo, 0, len(m.idps))
+	for _, idp := range m.idps {
+		infos = append(infos, IdPInfo{Name: idp.name, Label: idp.label})
 	}
-	sort.Strings(names)
-	return names
+	sort.Slice(infos, func(i, j int) bool { return infos[i].Name < infos[j].Name })
+	return infos
 }
 
 // AuthCodeURL retourne l'URL de redirection vers l'IdP nommé idpName, avec

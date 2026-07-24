@@ -18,7 +18,10 @@ server:
   sse_heartbeat_seconds: 15
 
 idps:
+  # label est le libellé affiché sur le bouton de la page de connexion ;
+  # si absent, name est utilisé.
   - name: keycloak
+    label: Keycloak
     issuer: "${EDECAN_OIDC_ISSUER}"
     client_id: "${EDECAN_OIDC_CLIENT_ID}"
     client_secret: "${EDECAN_OIDC_CLIENT_SECRET}"
@@ -29,6 +32,7 @@ idps:
   # https://github.com/settings/developers avec comme callback URL
   # "${EDECAN_BASE_URL}/auth/github/callback".
   - name: github
+    label: GitHub
     type: oauth2
     client_id: "${EDECAN_GITHUB_OAUTH_CLIENT_ID}"
     client_secret: "${EDECAN_GITHUB_OAUTH_CLIENT_SECRET}"

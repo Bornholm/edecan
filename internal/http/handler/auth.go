@@ -14,7 +14,7 @@ func (h *Handlers) LoginPage(w http.ResponseWriter, r *http.Request) {
 	if e := r.URL.Query().Get("error"); e != "" {
 		errMsg = "Connexion impossible, veuillez réessayer."
 	}
-	render(w, r, page.Login(h.Registry.AuthManager.IdPNames(), errMsg))
+	render(w, r, page.Login(h.Registry.AuthManager.IdPs(), errMsg))
 }
 
 // StartAuth redirige vers l'IdP demandé, avec un état CSRF posé en cookie

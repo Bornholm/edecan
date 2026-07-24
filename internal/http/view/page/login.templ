@@ -1,6 +1,7 @@
 package page
 
 import (
+	"edecan/internal/auth"
 	"edecan/internal/http/view/component"
 	"edecan/internal/http/view/layout"
 )
@@ -8,7 +9,7 @@ import (
 // Login affiche le choix de fournisseur d'identité OIDC, dans une carte
 // centrée reprenant l'identité visuelle de l'app (logo, fond sombre — cf.
 // maquette Design system Edecàn/ui_kits/edecan/index.html).
-templ Login(idpNames []string, errorMessage string) {
+templ Login(idps []auth.IdPInfo, errorMessage string) {
 	@layout.Base("Connexion") {
 		<div class="edc-login">
 			<div class="edc-login__card">
@@ -25,10 +26,11 @@ templ Login(idpNames []string, errorMessage string) {
 					@component.Toast(component.ToastProps{Variant: component.ToastError, Title: "Connexion impossible", Message: errorMessage})
 				}
 				<div class="edc-login__providers">
-					for _, name := range idpNames {
-						<form method="get" action={ templ.SafeURL("/auth/" + name + "/start") }>
+					<p class="edc-login__providers-label">Se connecter avec</p>
+					for _, idp := range idps {
+						<form method="get" action={ templ.SafeURL("/auth/" + idp.Name + "/start") }>
 							@component.Button(component.ButtonProps{Variant: component.ButtonPrimary, Type: "submit", FullWidth: true}) {
-								Se connecter avec { name }
+								{ idp.Label }
 							}
 						</form>
 					}
