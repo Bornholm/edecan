@@ -14,6 +14,7 @@ const (
 type Config struct {
 	Server           ServerConfig            `yaml:"server"`
 	IdPs             []IdPConfig             `yaml:"idps"`
+	MagicLink        MagicLinkConfig         `yaml:"magic_link"`
 	Agents           []AgentConfig           `yaml:"agents"`
 	AttachmentStores []AttachmentStoreConfig `yaml:"attachment_stores"`
 	TicketBackends   []TicketBackendConfig   `yaml:"ticket_backends"`
@@ -98,6 +99,54 @@ type IdPConfig struct {
 	ClientSecret string `yaml:"client_secret"`
 	RedirectURL  string `yaml:"redirect_url"`
 }
+
+// MagicLinkConfig active et paramètre l'authentification par lien à usage
+// unique envoyé par courriel, en supplément optionnel des IdP OIDC/OAuth2.
+// Le lien n'est envoyé que si l'adresse saisie correspond aux règles
+// d'appartenance d'au moins un projet (cf. ProjectConfig.Membership) — aucune
+// inscription n'est possible par ce biais.
+//
+// Label est le libellé du bouton d'envoi sur la page de connexion (défaut :
+// « Recevoir un lien de connexion »). TTLSeconds est la durée de validité du
+// lien (défaut DefaultMagicLinkTTLSeconds).
+type MagicLinkConfig struct {
+	Enabled    bool   `yaml:"enabled"`
+	Label      string `yaml:"label"`
+	TTLSeconds int    `yaml:"ttl_seconds"`
+	// From est l'adresse d'expédition, FromName le nom affiché (optionnel).
+	From     string `yaml:"from"`
+	FromName string `yaml:"from_name"`
+	// Subject est l'objet du courriel (optionnel — cf. mail.DefaultSubject).
+	Subject string     `yaml:"subject"`
+	SMTP    SMTPConfig `yaml:"smtp"`
+}
+
+// SMTPConfig décrit le serveur de courriel sortant. Username/Password
+// DOIVENT être injectés via variable d'environnement, jamais en clair dans le
+// YAML versionné (cf. SPEC §Sécurité) ; laissés vides, aucune authentification
+// n'est tentée. Encryption vaut "starttls" (défaut, port 587), "tls"
+// (TLS implicite, port 465) ou "none" (relais local en clair).
+//
+// InsecureSkipVerify désactive la vérification du certificat présenté par le
+// serveur (certificat auto-signé, autorité interne, nom d'hôte discordant).
+// La session reste chiffrée, mais plus rien ne garantit l'identité du
+// serveur : le courriel — donc le lien de connexion qu'il porte — devient
+// interceptable par un intermédiaire. À réserver à un relais de confiance sur
+// un réseau maîtrisé ; la bonne réponse en production est d'installer
+// l'autorité interne dans le magasin de certificats du système.
+type SMTPConfig struct {
+	Host               string `yaml:"host"`
+	Port               int    `yaml:"port"`
+	Username           string `yaml:"username"`
+	Password           string `yaml:"password"`
+	Encryption         string `yaml:"encryption"`
+	InsecureSkipVerify bool   `yaml:"insecure_skip_verify"`
+}
+
+// DefaultMagicLinkTTLSeconds est la durée de validité appliquée quand
+// MagicLinkConfig.TTLSeconds n'est pas renseignée — assez court pour qu'un
+// lien intercepté dans une boîte mail ne reste pas exploitable longtemps.
+const DefaultMagicLinkTTLSeconds = 900
 
 // MCPServerConfig référence un serveur d'outils MCP accessible à l'agent.
 // Transport sélectionné par Type :

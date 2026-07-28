@@ -96,3 +96,16 @@ type SharedConversationRow struct {
 }
 
 func (SharedConversationRow) TableName() string { return "shared_conversations" }
+
+// MagicLinkRow est la projection GORM de model.MagicLink. TokenHash porte un
+// index unique : c'est la seule clé de résolution d'un lien reçu par courriel.
+type MagicLinkRow struct {
+	ID         uint   `gorm:"primaryKey"`
+	TokenHash  string `gorm:"uniqueIndex"`
+	Email      string `gorm:"index"`
+	ExpiresAt  time.Time
+	ConsumedAt *time.Time
+	CreatedAt  time.Time
+}
+
+func (MagicLinkRow) TableName() string { return "magic_links" }

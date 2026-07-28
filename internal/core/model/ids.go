@@ -10,6 +10,7 @@ type (
 	TicketMappingID  uint
 	RelevanceFlagID  uint
 	ShareID          uint
+	MagicLinkID      uint
 )
 
 // Identifiants des entités issues de la configuration YAML (clés stables,

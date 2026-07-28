@@ -81,8 +81,11 @@ func (c *Config) Validate() error {
 	if c.Server.SQLitePath == "" {
 		return fmt.Errorf("server.sqlite_path est requis")
 	}
-	if len(c.IdPs) == 0 {
-		return fmt.Errorf("au moins un fournisseur d'identité (idps) est requis")
+	// Au moins une voie d'authentification doit être ouverte — les IdP
+	// OIDC/OAuth2 et le lien magique par courriel sont interchangeables de ce
+	// point de vue (le second est un supplément optionnel, pas un préalable).
+	if len(c.IdPs) == 0 && !c.MagicLink.Enabled {
+		return fmt.Errorf("au moins un fournisseur d'identité (idps) ou magic_link.enabled est requis")
 	}
 	for _, idp := range c.IdPs {
 		if idp.Name == "" {
@@ -95,6 +98,30 @@ func (c *Config) Validate() error {
 		}
 		if idp.Type != "oauth2" && idp.Issuer == "" {
 			return fmt.Errorf("idp %q: issuer requis (type oidc)", idp.Name)
+		}
+	}
+
+	if c.MagicLink.Enabled {
+		// Le lien envoyé est absolu : sans base_url, il serait injoignable.
+		if c.Server.BaseURL == "" {
+			return fmt.Errorf("magic_link: server.base_url est requis pour composer le lien envoyé")
+		}
+		if c.MagicLink.From == "" {
+			return fmt.Errorf("magic_link: from est requis")
+		}
+		if c.MagicLink.SMTP.Host == "" {
+			return fmt.Errorf("magic_link: smtp.host est requis")
+		}
+		if c.MagicLink.SMTP.Port == 0 {
+			return fmt.Errorf("magic_link: smtp.port est requis")
+		}
+		switch c.MagicLink.SMTP.Encryption {
+		case "", "starttls", "tls", "none":
+		default:
+			return fmt.Errorf("magic_link: smtp.encryption %q inconnu (starttls|tls|none)", c.MagicLink.SMTP.Encryption)
+		}
+		if c.MagicLink.TTLSeconds < 0 {
+			return fmt.Errorf("magic_link: ttl_seconds ne peut être négatif")
 		}
 	}
 

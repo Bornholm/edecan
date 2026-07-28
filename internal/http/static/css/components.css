@@ -1635,6 +1635,14 @@ html[data-theme="light"] .edc-theme-icon--moon {
   flex: 1;
   border-top: 1px solid var(--border-default);
 }
+/* Formulaire d'envoi d'un lien de connexion par courriel, sous les IdP. */
+.edc-login__magic {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  text-align: left;
+}
 
 /* ── Empty state (ex. utilisateur sans projet associé) ── */
 .edc-empty-state__title {

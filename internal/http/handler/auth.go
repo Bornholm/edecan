@@ -1,20 +1,80 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"edecan/internal/auth"
+	"edecan/internal/core/service"
 	"edecan/internal/http/view/page"
 )
 
 // LoginPage affiche le choix de fournisseur d'identité OIDC
-// (SPEC §Authentification, point 1).
+// (SPEC §Authentification, point 1), et le formulaire de lien magique s'il
+// est activé.
 func (h *Handlers) LoginPage(w http.ResponseWriter, r *http.Request) {
-	errMsg := ""
+	props := page.LoginProps{IdPs: h.Registry.AuthManager.IdPs()}
 	if e := r.URL.Query().Get("error"); e != "" {
-		errMsg = "Connexion impossible, veuillez réessayer."
+		props.Error = "Connexion impossible, veuillez réessayer."
 	}
-	render(w, r, page.Login(h.Registry.AuthManager.IdPs(), errMsg))
+	if h.MagicLinkService != nil {
+		props.MagicLinkLabel = h.MagicLinkLabel
+		// Message volontairement conditionnel (« si ») : la page ne doit pas
+		// révéler si l'adresse saisie correspond à un compte
+		// (cf. service.MagicLinkService.RequestLink).
+		if r.URL.Query().Get("magic_link") == "sent" {
+			props.Notice = "Si cette adresse est associée à un projet, un lien de connexion vient de lui être envoyé. Pensez à vérifier vos indésirables."
+		}
+	}
+	render(w, r, page.Login(props))
+}
+
+// RequestMagicLink émet un lien de connexion pour l'adresse saisie, si elle
+// correspond à un projet. La réponse est identique dans tous les cas, pour ne
+// pas transformer ce formulaire en oracle d'existence de compte.
+func (h *Handlers) RequestMagicLink(w http.ResponseWriter, r *http.Request) {
+	if h.MagicLinkService == nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	if err := h.MagicLinkService.RequestLink(r.Context(), r.FormValue("email")); err != nil {
+		h.Logger.ErrorContext(r.Context(), "demande de lien de connexion", "error", err)
+		http.Redirect(w, r, "/login?error=1", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/login?magic_link=sent", http.StatusSeeOther)
+}
+
+// MagicLinkCallback échange le jeton reçu par courriel contre une session.
+func (h *Handlers) MagicLinkCallback(w http.ResponseWriter, r *http.Request) {
+	if h.MagicLinkService == nil {
+		http.NotFound(w, r)
+		return
+	}
+	ctx := r.Context()
+
+	email, err := h.MagicLinkService.Consume(ctx, r.URL.Query().Get("token"))
+	if err != nil {
+		if !errors.Is(err, service.ErrInvalidMagicLink) {
+			h.Logger.ErrorContext(ctx, "consommation du lien de connexion", "error", err)
+		}
+		http.Redirect(w, r, "/login?error=1", http.StatusSeeOther)
+		return
+	}
+
+	// L'adresse fait office de sujet stable : c'est la seule identité connue
+	// de cette voie d'authentification, et c'est déjà elle qui porte
+	// l'appartenance aux projets.
+	user, err := h.AuthService.ResolveOrCreateUser(ctx, service.MagicLinkIdPName, email, email, email)
+	if err != nil {
+		h.Logger.ErrorContext(ctx, "résolution de l'utilisateur", "error", err)
+		http.Redirect(w, r, "/login?error=1", http.StatusSeeOther)
+		return
+	}
+
+	h.SessionStore.IssueSession(w, user.ID)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 // StartAuth redirige vers l'IdP demandé, avec un état CSRF posé en cookie

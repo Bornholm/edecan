@@ -44,6 +44,7 @@ func Open(path string) (*gorm.DB, error) {
 		&TicketMappingRow{},
 		&RelevanceFlagRow{},
 		&SharedConversationRow{},
+		&MagicLinkRow{},
 	); err != nil {
 		return nil, fmt.Errorf("migration automatique: %w", err)
 	}

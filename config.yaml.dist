@@ -38,6 +38,41 @@ idps:
     client_secret: "${EDECAN_GITHUB_OAUTH_CLIENT_SECRET}"
     redirect_url: "${EDECAN_BASE_URL}/auth/github/callback"
 
+# Authentification par « lien magique » envoyé par courriel — supplément
+# optionnel aux IdP ci-dessus (elle peut aussi les remplacer entièrement : au
+# moins une des deux voies doit être ouverte).
+#
+# Le lien envoyé est unique, à usage unique, et n'est émis QUE si l'adresse
+# saisie correspond aux règles `membership` d'au moins un projet — ce n'est
+# donc pas un moyen d'inscription. La page de connexion affiche le même
+# message que l'adresse soit connue ou non, pour ne pas révéler qui a un
+# compte.
+magic_link:
+  enabled: false
+  # Libellé du bouton d'envoi (défaut : « Recevoir un lien de connexion »).
+  label: "Recevoir un lien de connexion"
+  # Durée de validité du lien, en secondes (défaut 900, soit 15 minutes).
+  ttl_seconds: 900
+  from: "support@exemple.com"
+  from_name: "Support edecán"
+  # Objet du courriel (défaut : « Votre lien de connexion à edecán »).
+  subject: "Votre lien de connexion à edecán"
+  smtp:
+    host: "smtp.exemple.com"
+    # 587 avec starttls, 465 avec tls, 25 avec none (relais local).
+    port: 587
+    # encryption : starttls (défaut) | tls (TLS implicite) | none.
+    encryption: starttls
+    # Laissés vides, aucune authentification SMTP n'est tentée.
+    username: "${EDECAN_SMTP_USERNAME}"
+    password: "${EDECAN_SMTP_PASSWORD}"
+    # Tolère un certificat serveur non vérifiable (auto-signé, autorité
+    # interne, nom d'hôte discordant). La session reste chiffrée, mais
+    # l'identité du serveur n'est plus garantie : le lien de connexion
+    # devient interceptable par un intermédiaire. En production, préférer
+    # l'installation de l'autorité interne dans le magasin système.
+    insecure_skip_verify: false
+
 agents:
   - name: support-generaliste
     provider: openai

@@ -10,7 +10,7 @@ _Un aide de camp pour votre support utilisateur._
 
 - Chat de support tenu par des agents LLM configurables, avec outils MCP. Chaque session de chat ouvre sa propre connexion MCP, ce qui permet de cloisonner les ressources des serveurs, un bac à sable shell par session par exemple.
 - Escalade vers un backend de tickets [Gitea](https://gitea.io) ou [GitHub](https://github.com). Le backend reste l'unique source de vérité, Edecán ne stocke aucun contenu de ticket.
-- Authentification OIDC/OAuth2. Le rôle de chacun (`user` ou `support`) se déduit d'un pattern d'email. Un utilisateur ne voit que ses propres sessions, le support voit tout le projet.
+- Authentification OIDC/OAuth2, complétée à la demande par un lien magique envoyé par courriel — à usage unique, à durée de vie configurable, et émis uniquement si l'adresse correspond déjà à un projet. Le rôle de chacun (`user` ou `support`) se déduit d'un pattern d'email. Un utilisateur ne voit que ses propres sessions, le support voit tout le projet.
 - Tout se configure dans un fichier YAML. Les secrets passent par des variables d'environnement interpolées au chargement.
 - Un seul binaire Go à déployer. SQLite embarqué sans CGO, HTML rendu côté serveur avec [templ](https://templ.guide) et HTMX, pas de SPA.
 

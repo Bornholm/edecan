@@ -34,7 +34,13 @@ type Handlers struct {
 	HandoverService  *service.HandoverService
 	RelevanceService *service.RelevanceService
 	ShareService     *service.ShareService
-	Logger           *slog.Logger
+	// MagicLinkService est nil quand l'authentification par lien envoyé par
+	// courriel n'est pas activée (magic_link.enabled) — les routes et le
+	// formulaire correspondants sont alors inexistants.
+	MagicLinkService *service.MagicLinkService
+	// MagicLinkLabel est le libellé du bouton d'envoi du lien.
+	MagicLinkLabel string
+	Logger         *slog.Logger
 	// BaseURL est l'URL publique absolue du service (cfg.Server.BaseURL), sans
 	// slash final — utilisée pour composer les liens de partage
 	// (cf. ShareCreateHandler).

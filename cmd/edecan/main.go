@@ -19,9 +19,24 @@ import (
 	"edecan/internal/core/service"
 	"edecan/internal/http/handler"
 	"edecan/internal/http/static"
+	"edecan/internal/infra/mail"
 	gormrepo "edecan/internal/infra/persistence/gorm"
 	"edecan/internal/registry"
 )
+
+// magicLinkLabel est le libellé du bouton d'envoi du lien de connexion, avec
+// son défaut. Vide quand la fonctionnalité est désactivée — c'est ce qui
+// masque le formulaire sur la page de connexion (cf. page.LoginProps).
+func magicLinkLabel(cfg config.MagicLinkConfig) string {
+	switch {
+	case !cfg.Enabled:
+		return ""
+	case cfg.Label != "":
+		return cfg.Label
+	default:
+		return "Recevoir un lien de connexion"
+	}
+}
 
 func main() {
 	configPath := flag.String("config", "config.yaml", "chemin du fichier de configuration YAML")
@@ -66,6 +81,7 @@ func main() {
 	ticketMappings := gormrepo.NewTicketMappingRepository(db)
 	relevanceFlags := gormrepo.NewRelevanceFlagRepository(db)
 	shares := gormrepo.NewShareRepository(db)
+	magicLinks := gormrepo.NewMagicLinkRepository(db)
 
 	authService := service.NewAuthService(users)
 	chatService := service.NewChatService(sessions, messages, relevanceFlags, reg.ProjectByID, reg.Agents, reg.ChatAgents, reg.Personas, auth.MatchesPattern)
@@ -76,6 +92,42 @@ func main() {
 
 	secure := strings.HasPrefix(cfg.Server.BaseURL, "https://")
 	sessionStore := auth.NewCookieSessionStore([]byte(cfg.Server.SessionSecret), users, secure)
+
+	// Authentification par lien magique — optionnelle : laissée désactivée,
+	// magicLinkService reste nil et ses routes ne sont pas enregistrées.
+	var magicLinkService *service.MagicLinkService
+	if cfg.MagicLink.Enabled {
+		ttlSeconds := cfg.MagicLink.TTLSeconds
+		if ttlSeconds == 0 {
+			ttlSeconds = config.DefaultMagicLinkTTLSeconds
+		}
+		if cfg.MagicLink.SMTP.InsecureSkipVerify {
+			logger.Warn("vérification du certificat SMTP désactivée — le lien de connexion transite vers un serveur dont l'identité n'est pas garantie",
+				"host", cfg.MagicLink.SMTP.Host)
+		}
+		mailer := mail.NewSMTPMailer(mail.Config{
+			Host:               cfg.MagicLink.SMTP.Host,
+			Port:               cfg.MagicLink.SMTP.Port,
+			Username:           cfg.MagicLink.SMTP.Username,
+			Password:           cfg.MagicLink.SMTP.Password,
+			Encryption:         cfg.MagicLink.SMTP.Encryption,
+			InsecureSkipVerify: cfg.MagicLink.SMTP.InsecureSkipVerify,
+			From:               cfg.MagicLink.From,
+			FromName:           cfg.MagicLink.FromName,
+			Subject:            cfg.MagicLink.Subject,
+		})
+		// Un lien n'est émis que pour une adresse déjà membre d'un projet —
+		// l'appartenance est résolue par le registre, à partir de la config.
+		isMember := func(email string) bool {
+			return len(reg.ProjectsForEmail(email)) > 0
+		}
+		magicLinkService = service.NewMagicLinkService(
+			magicLinks, mailer, isMember,
+			strings.TrimSuffix(cfg.Server.BaseURL, "/"),
+			time.Duration(ttlSeconds)*time.Second,
+			logger,
+		)
+	}
 
 	// Réglages de résilience du streaming SSE — valeurs par défaut sûres si le
 	// YAML ne les renseigne pas (fail-safe, cf. config.Default*).
@@ -98,6 +150,8 @@ func main() {
 		HandoverService:         handoverService,
 		RelevanceService:        relevanceService,
 		ShareService:            shareService,
+		MagicLinkService:        magicLinkService,
+		MagicLinkLabel:          magicLinkLabel(cfg.MagicLink),
 		BaseURL:                 cfg.Server.BaseURL,
 		Logger:                  logger,
 		TicketCardsCache:        handler.NewTicketCardsCache(),
@@ -111,6 +165,10 @@ func main() {
 	mux.HandleFunc("GET /login", h.LoginPage)
 	mux.HandleFunc("GET /auth/{idp}/start", h.StartAuth)
 	mux.HandleFunc("GET /auth/{idp}/callback", h.Callback)
+	if magicLinkService != nil {
+		mux.HandleFunc("POST /auth/magic-link", h.RequestMagicLink)
+		mux.HandleFunc("GET /auth/magic-link/callback", h.MagicLinkCallback)
+	}
 	mux.HandleFunc("POST /logout", h.Logout)
 	mux.HandleFunc("GET /share/{token}", h.PublicShareHandler)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static.Files)))

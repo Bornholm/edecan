@@ -6,10 +6,21 @@ import (
 	"edecan/internal/http/view/layout"
 )
 
+// LoginProps configure la page de connexion. MagicLinkLabel, non vide, active
+// le formulaire d'envoi d'un lien de connexion par courriel — en supplément
+// des IdP, qui peuvent être absents. Notice est le message de confirmation
+// affiché après une demande de lien.
+type LoginProps struct {
+	IdPs           []auth.IdPInfo
+	MagicLinkLabel string
+	Error          string
+	Notice         string
+}
+
 // Login affiche le choix de fournisseur d'identité OIDC, dans une carte
 // centrée reprenant l'identité visuelle de l'app (logo, fond sombre — cf.
 // maquette Design system Edecàn/ui_kits/edecan/index.html).
-templ Login(idps []auth.IdPInfo, errorMessage string) {
+templ Login(props LoginProps) {
 	@layout.Base("Connexion") {
 		<div class="edc-login">
 			<div class="edc-login__card">
@@ -22,19 +33,42 @@ templ Login(idps []auth.IdPInfo, errorMessage string) {
 					<span class="edc-login__name">edecán</span>
 				</div>
 				<p class="edc-login__subtitle">Connectez-vous pour accéder à votre support</p>
-				if errorMessage != "" {
-					@component.Toast(component.ToastProps{Variant: component.ToastError, Title: "Connexion impossible", Message: errorMessage})
+				if props.Error != "" {
+					@component.Toast(component.ToastProps{Variant: component.ToastError, Title: "Connexion impossible", Message: props.Error})
 				}
-				<div class="edc-login__providers">
-					<p class="edc-login__providers-label">Se connecter avec</p>
-					for _, idp := range idps {
-						<form method="get" action={ templ.SafeURL("/auth/" + idp.Name + "/start") }>
-							@component.Button(component.ButtonProps{Variant: component.ButtonPrimary, Type: "submit", FullWidth: true}) {
-								{ idp.Label }
-							}
-						</form>
-					}
-				</div>
+				if props.Notice != "" {
+					@component.Toast(component.ToastProps{Variant: component.ToastSuccess, Title: "Lien envoyé", Message: props.Notice})
+				}
+				if len(props.IdPs) > 0 {
+					<div class="edc-login__providers">
+						<p class="edc-login__providers-label">Se connecter avec</p>
+						for _, idp := range props.IdPs {
+							<form method="get" action={ templ.SafeURL("/auth/" + idp.Name + "/start") }>
+								@component.Button(component.ButtonProps{Variant: component.ButtonPrimary, Type: "submit", FullWidth: true}) {
+									{ idp.Label }
+								}
+							</form>
+						}
+					</div>
+				}
+				if props.MagicLinkLabel != "" {
+					<form method="post" action="/auth/magic-link" class="edc-login__magic">
+						if len(props.IdPs) > 0 {
+							<p class="edc-login__providers-label">ou par courriel</p>
+						}
+						@component.Input(component.InputProps{
+							ID:          "magic-link-email",
+							Name:        "email",
+							Type:        "email",
+							Label:       "Adresse électronique",
+							Placeholder: "vous@exemple.com",
+							Required:    true,
+						})
+						@component.Button(component.ButtonProps{Variant: component.ButtonSecondary, Type: "submit", FullWidth: true}) {
+							{ props.MagicLinkLabel }
+						}
+					</form>
+				}
 			</div>
 		</div>
 	}

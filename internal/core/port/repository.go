@@ -2,6 +2,7 @@ package port
 
 import (
 	"context"
+	"time"
 
 	"edecan/internal/core/model"
 )
@@ -14,6 +15,17 @@ type UserRepository interface {
 	// (SPEC §Open Questions, point 4).
 	FindByOIDCSubject(ctx context.Context, idpName, subject string) (*model.User, error)
 	Save(ctx context.Context, u *model.User) error
+}
+
+// MagicLinkRepository persiste les jetons de connexion par courriel. La
+// résolution se fait exclusivement par condensat (FindByTokenHash) : le jeton
+// en clair n'est jamais stocké (cf. model.MagicLink).
+type MagicLinkRepository interface {
+	Save(ctx context.Context, l *model.MagicLink) error
+	FindByTokenHash(ctx context.Context, tokenHash string) (*model.MagicLink, error)
+	// DeleteExpired purge les jetons expirés avant before — appelé à chaque
+	// demande de lien pour que la table ne croisse pas indéfiniment.
+	DeleteExpired(ctx context.Context, before time.Time) error
 }
 
 // SessionRepository persiste les sessions de chat. Toute méthode de liste ou
