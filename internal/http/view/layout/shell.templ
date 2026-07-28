@@ -1,6 +1,10 @@
 package layout
 
-import "strconv"
+import (
+	"strconv"
+
+	"edecan/internal/i18n"
+)
 
 // ShellProps configure Shell — la coquille commune aux pages authentifiées :
 // rail latéral fixe (marque, projet courant, navigation Sessions/Tickets,
@@ -66,7 +70,7 @@ templ Shell(props ShellProps) {
 					data-edc-rail-toggle
 					aria-controls="edc-rail"
 					aria-expanded="false"
-					aria-label="Ouvrir le menu"
+					aria-label={ i18n.T(ctx, "shell.open_menu") }
 				>
 					<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 						<path d="M3 6h18M3 12h18M3 18h18"></path>
@@ -76,10 +80,10 @@ templ Shell(props ShellProps) {
 					if props.ProjectName != "" {
 						{ props.ProjectName }
 					} else {
-						edecán
+						{ BrandTitle }
 					}
 				</span>
-				<button type="button" class="edc-topbar__theme-toggle" onclick="edcToggleTheme()" aria-label="Changer de thème">
+				<button type="button" class="edc-topbar__theme-toggle" onclick="edcToggleTheme()" aria-label={ i18n.T(ctx, "common.toggle_theme") }>
 					<span class="edc-theme-icon--sun">
 						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 							<path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42M12 6a6 6 0 100 12A6 6 0 0012 6z"></path>
@@ -101,9 +105,9 @@ templ Shell(props ShellProps) {
 								<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"></path>
 							</svg>
 						</span>
-						<span class="edc-rail__name">edecán</span>
+						<span class="edc-rail__name">{ BrandTitle }</span>
 					</a>
-					<button type="button" class="edc-rail__theme-toggle" onclick="edcToggleTheme()" aria-label="Changer de thème">
+					<button type="button" class="edc-rail__theme-toggle" onclick="edcToggleTheme()" aria-label={ i18n.T(ctx, "common.toggle_theme") }>
 						<span class="edc-theme-icon--sun">
 							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 								<path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42M12 6a6 6 0 100 12A6 6 0 0012 6z"></path>
@@ -115,7 +119,7 @@ templ Shell(props ShellProps) {
 							</svg>
 						</span>
 					</button>
-					<button type="button" class="edc-rail__close" data-edc-rail-close aria-label="Fermer le menu">
+					<button type="button" class="edc-rail__close" data-edc-rail-close aria-label={ i18n.T(ctx, "shell.close_menu") }>
 						<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 							<path d="M18 6L6 18M6 6l12 12"></path>
 						</svg>
@@ -160,7 +164,7 @@ templ Shell(props ShellProps) {
 							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 								<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"></path>
 							</svg>
-							<span class="edc-rail__navitem-label">Sessions</span>
+							<span class="edc-rail__navitem-label">{ i18n.T(ctx, "nav.sessions") }</span>
 						</a>
 						if props.HasTickets {
 							<a
@@ -170,7 +174,7 @@ templ Shell(props ShellProps) {
 								<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 									<path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
 								</svg>
-								<span class="edc-rail__navitem-label">Tickets</span>
+								<span class="edc-rail__navitem-label">{ i18n.T(ctx, "nav.tickets") }</span>
 								if props.ActiveTicketCount > 0 {
 									<span class="edc-rail__navitem-badge">{ strconv.Itoa(props.ActiveTicketCount) }</span>
 								}
@@ -192,7 +196,7 @@ templ Shell(props ShellProps) {
 						}
 					</div>
 					<form method="post" action="/logout">
-						<button type="submit" class="edc-rail__logout" aria-label="Déconnexion">
+						<button type="submit" class="edc-rail__logout" aria-label={ i18n.T(ctx, "shell.logout") }>
 							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 								<path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"></path>
 							</svg>

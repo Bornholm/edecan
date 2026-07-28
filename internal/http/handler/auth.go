@@ -7,23 +7,26 @@ import (
 	"edecan/internal/auth"
 	"edecan/internal/core/service"
 	"edecan/internal/http/view/page"
+	"edecan/internal/i18n"
 )
 
 // LoginPage affiche le choix de fournisseur d'identité OIDC
 // (SPEC §Authentification, point 1), et le formulaire de lien magique s'il
 // est activé.
 func (h *Handlers) LoginPage(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
 	props := page.LoginProps{IdPs: h.Registry.AuthManager.IdPs()}
 	if e := r.URL.Query().Get("error"); e != "" {
-		props.Error = "Connexion impossible, veuillez réessayer."
+		props.Error = i18n.T(ctx, "login.error_generic")
 	}
 	if h.MagicLinkService != nil {
-		props.MagicLinkLabel = h.MagicLinkLabel
+		props.MagicLinkLabel = h.magicLinkLabel(ctx)
 		// Message volontairement conditionnel (« si ») : la page ne doit pas
 		// révéler si l'adresse saisie correspond à un compte
 		// (cf. service.MagicLinkService.RequestLink).
 		if r.URL.Query().Get("magic_link") == "sent" {
-			props.Notice = "Si cette adresse est associée à un projet, un lien de connexion vient de lui être envoyé. Pensez à vérifier vos indésirables."
+			props.Notice = i18n.T(ctx, "login.magic_link_sent")
 		}
 	}
 	render(w, r, page.Login(props))
@@ -38,7 +41,7 @@ func (h *Handlers) RequestMagicLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.MagicLinkService.RequestLink(r.Context(), r.FormValue("email")); err != nil {
+	if err := h.MagicLinkService.RequestLink(r.Context(), r.FormValue("email"), i18n.Lang(r.Context())); err != nil {
 		h.Logger.ErrorContext(r.Context(), "demande de lien de connexion", "error", err)
 		http.Redirect(w, r, "/login?error=1", http.StatusSeeOther)
 		return
@@ -85,7 +88,7 @@ func (h *Handlers) StartAuth(w http.ResponseWriter, r *http.Request) {
 	state, err := auth.SetOAuthState(w, h.Secure)
 	if err != nil {
 		h.Logger.ErrorContext(r.Context(), "génération de l'état OAuth", "error", err)
-		http.Error(w, "erreur interne", http.StatusInternalServerError)
+		http.Error(w, i18n.T(r.Context(), "common.internal_error"), http.StatusInternalServerError)
 		return
 	}
 

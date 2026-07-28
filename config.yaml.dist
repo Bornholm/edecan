@@ -17,9 +17,31 @@ server:
   generation_timeout_seconds: 120
   sse_heartbeat_seconds: 15
 
+# Personnalisation de l'enseigne (optionnel).
+#   title — remplace « edecán » sur la page de connexion, dans le rail, dans
+#     le titre des pages et dans le courriel de lien de connexion. La mention
+#     « Propulsé par edecán », sa version et le lien vers le dépôt restent
+#     affichés en pied de la page de connexion.
+# L'interface est disponible en français, anglais et espagnol : la langue est
+# négociée par requête (paramètre ?lang=fr|en|es, puis cookie edc-lang, puis
+# en-tête Accept-Language du navigateur, français à défaut).
+branding:
+  title: "edecán"
+
+# Tous les textes destinés aux utilisateurs (idps[].label, magic_link.label,
+# magic_link.subject, magic_link.from_name, ticket_templates[].label,
+# ticket_templates[].body) acceptent deux écritures :
+#   label: "GitHub"          # un seul libellé, servi en toute langue
+#   label:                   # un libellé par langue (fr, en, es)
+#     fr: "Se connecter avec GitHub"
+#     en: "Sign in with GitHub"
+#     es: "Iniciar sesión con GitHub"
+# Une langue absente du dictionnaire retombe sur la première renseignée ; une
+# langue non supportée fait échouer le démarrage.
+
 idps:
   # label est le libellé affiché sur le bouton de la page de connexion ;
-  # si absent, name est utilisé.
+  # si absent, name est utilisé. Déclinable par langue (cf. en-tête).
   - name: keycloak
     label: Keycloak
     issuer: "${EDECAN_OIDC_ISSUER}"
@@ -32,7 +54,10 @@ idps:
   # https://github.com/settings/developers avec comme callback URL
   # "${EDECAN_BASE_URL}/auth/github/callback".
   - name: github
-    label: GitHub
+    label:
+      fr: "Se connecter avec GitHub"
+      en: "Sign in with GitHub"
+      es: "Iniciar sesión con GitHub"
     type: oauth2
     client_id: "${EDECAN_GITHUB_OAUTH_CLIENT_ID}"
     client_secret: "${EDECAN_GITHUB_OAUTH_CLIENT_SECRET}"
@@ -49,14 +74,25 @@ idps:
 # compte.
 magic_link:
   enabled: false
-  # Libellé du bouton d'envoi (défaut : « Recevoir un lien de connexion »).
-  label: "Recevoir un lien de connexion"
+  # Libellé du bouton d'envoi. Omis, le libellé traduit d'edecán s'applique.
+  label:
+    fr: "Recevoir un lien de connexion"
+    en: "Email me a sign-in link"
+    es: "Recibir un enlace de acceso"
   # Durée de validité du lien, en secondes (défaut 900, soit 15 minutes).
   ttl_seconds: 900
   from: "support@exemple.com"
-  from_name: "Support edecán"
-  # Objet du courriel (défaut : « Votre lien de connexion à edecán »).
-  subject: "Votre lien de connexion à edecán"
+  # Nom affiché de l'expéditeur (optionnel, déclinable par langue).
+  from_name:
+    fr: "Support edecán"
+    en: "edecán Support"
+    es: "Soporte edecán"
+  # Objet du courriel, dans la langue de la page de connexion utilisée par le
+  # demandeur. Omis, l'objet traduit d'edecán s'applique.
+  subject:
+    fr: "Votre lien de connexion à edecán"
+    en: "Your sign-in link for edecán"
+    es: "Su enlace de acceso a edecán"
   smtp:
     host: "smtp.exemple.com"
     # 587 avec starttls, 465 avec tls, 25 avec none (relais local).
@@ -78,9 +114,13 @@ agents:
     provider: openai
     model: gpt-4o-mini
     api_key: "${EDECAN_OPENAI_API_KEY}"
+    # Ne figez pas la langue de réponse dans le prompt (« réponds en
+    # français ») : edecán ajoute automatiquement, en fin de prompt système,
+    # une consigne de réponse dans la langue choisie par l'utilisateur. Une
+    # consigne de langue en dur ici la contredirait.
     system_prompt: |
       Tu es l'agent de support niveau 1 d'edecán. Réponds de façon directe et
-      professionnelle, en français. Si tu ne peux pas résoudre la demande,
+      professionnelle. Si tu ne peux pas résoudre la demande,
       invite l'utilisateur à transformer la session en ticket.
     # Borne la longueur de chaque réponse — un agent de chat ne doit pas
     # écrire des pavés de texte. Optionnel : 1024 par défaut si omis.
@@ -179,25 +219,47 @@ attachment_stores:
 #
 #   label (optionnel) — libellé présenté aux utilisateurs (sélecteur de modèle
 #     du formulaire « Nouveau ticket ») à la place de l'identifiant technique
-#     name, utilisé si omis.
-#   body — squelette Markdown du ticket. Lors du « Transformer en ticket »,
-#     l'agent choisit parmi les modèles proposés celui qui correspond le mieux
-#     à la conversation, puis structure le brouillon selon ce squelette
-#     (sections conservées et remplies à partir des échanges).
+#     name, utilisé si omis. Déclinable par langue (cf. en-tête).
+#   body — squelette Markdown du ticket, déclinable par langue (cf. en-tête)
+#     pour que le ticket soit structuré dans celle du demandeur. Lors du
+#     « Transformer en ticket », l'agent choisit parmi les modèles proposés
+#     celui qui correspond le mieux à la conversation, puis structure le
+#     brouillon selon ce squelette (sections conservées et remplies à partir
+#     des échanges).
 #   tags (optionnel) — étiquettes apposées côté backend (labels Gitea/GitHub)
 #     sur tout ticket créé avec ce modèle, en plus de celles du backend. Les
 #     étiquettes manquantes sont créées automatiquement dans le dépôt.
 ticket_templates:
   - name: rapport-bug
-    label: "Rapport de bug"
-    body: |
-      ## Contexte
+    label:
+      fr: "Rapport de bug"
+      en: "Bug report"
+      es: "Informe de error"
+    body:
+      fr: |
+        ## Contexte
 
-      ## Étapes de reproduction
+        ## Étapes de reproduction
 
-      ## Comportement attendu
+        ## Comportement attendu
 
-      ## Comportement observé
+        ## Comportement observé
+      en: |
+        ## Context
+
+        ## Steps to reproduce
+
+        ## Expected behaviour
+
+        ## Observed behaviour
+      es: |
+        ## Contexto
+
+        ## Pasos para reproducirlo
+
+        ## Comportamiento esperado
+
+        ## Comportamiento observado
     tags:
       - bug
   - name: demande-evolution

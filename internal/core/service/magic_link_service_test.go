@@ -107,7 +107,7 @@ func tokenFromURL(t *testing.T, url string) string {
 func TestRequestLinkEnvoieAuMembreDUnProjet(t *testing.T) {
 	svc, repo, mailer := newTestService(t)
 
-	if err := svc.RequestLink(context.Background(), "membre@exemple.com"); err != nil {
+	if err := svc.RequestLink(context.Background(), "membre@exemple.com", "fr"); err != nil {
 		t.Fatalf("RequestLink: %v", err)
 	}
 
@@ -133,7 +133,7 @@ func TestRequestLinkNEnvoieRienSansProjetCorrespondant(t *testing.T) {
 
 	// Aucune erreur : la réponse doit être indiscernable de celle d'une
 	// adresse connue (pas d'oracle d'existence de compte).
-	if err := svc.RequestLink(context.Background(), "inconnu@exemple.com"); err != nil {
+	if err := svc.RequestLink(context.Background(), "inconnu@exemple.com", "fr"); err != nil {
 		t.Fatalf("RequestLink: %v", err)
 	}
 
@@ -152,7 +152,7 @@ func TestRequestLinkNormaliseLAdresse(t *testing.T) {
 
 	// La casse et les espaces ne doivent pas empêcher la correspondance avec
 	// les règles d'appartenance, qui comparent en minuscules.
-	if err := svc.RequestLink(context.Background(), "  Membre@Exemple.COM "); err != nil {
+	if err := svc.RequestLink(context.Background(), "  Membre@Exemple.COM ", "fr"); err != nil {
 		t.Fatalf("RequestLink: %v", err)
 	}
 	if to := mailer.awaitSend(t).To; to != "membre@exemple.com" {
@@ -162,7 +162,7 @@ func TestRequestLinkNormaliseLAdresse(t *testing.T) {
 
 func TestConsumeRetourneLAdresseUneSeuleFois(t *testing.T) {
 	svc, _, mailer := newTestService(t)
-	if err := svc.RequestLink(context.Background(), "membre@exemple.com"); err != nil {
+	if err := svc.RequestLink(context.Background(), "membre@exemple.com", "fr"); err != nil {
 		t.Fatalf("RequestLink: %v", err)
 	}
 	token := tokenFromURL(t, mailer.awaitSend(t).URL)
@@ -182,7 +182,7 @@ func TestConsumeRetourneLAdresseUneSeuleFois(t *testing.T) {
 
 func TestConsumeRefuseUnLienExpire(t *testing.T) {
 	svc, repo, mailer := newTestService(t)
-	if err := svc.RequestLink(context.Background(), "membre@exemple.com"); err != nil {
+	if err := svc.RequestLink(context.Background(), "membre@exemple.com", "fr"); err != nil {
 		t.Fatalf("RequestLink: %v", err)
 	}
 	token := tokenFromURL(t, mailer.awaitSend(t).URL)
@@ -216,7 +216,7 @@ func TestConsumeRefuseUneAdresseSortieDesProjets(t *testing.T) {
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
 
-	if err := svc.RequestLink(context.Background(), "membre@exemple.com"); err != nil {
+	if err := svc.RequestLink(context.Background(), "membre@exemple.com", "fr"); err != nil {
 		t.Fatalf("RequestLink: %v", err)
 	}
 	token := tokenFromURL(t, mailer.awaitSend(t).URL)

@@ -1,18 +1,16 @@
-Connexion à edecán
+{{ T "mail.magic_link.heading" "Brand" .Brand }}
 
-Bonjour,
+{{ T "mail.magic_link.greeting" }}
 
-Une connexion à edecán a été demandée pour l'adresse {{ .To }}.
+{{ T "mail.magic_link.intro" "Brand" .Brand }} {{ .To }}.
 
-Ouvrez le lien ci-dessous pour accéder à votre support :
+{{ T "mail.magic_link.open_link" }}
 
 {{ .URL }}
 
-Ce lien est valable jusqu'à {{ .ExpiresAt }} et ne peut servir qu'une seule
-fois.
+{{ T "mail.magic_link.validity_prefix" }} {{ .ExpiresAt }} {{ T "mail.magic_link.validity_suffix" }}
 
-Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : aucune
-connexion n'aura lieu sans que ce lien soit ouvert.
+{{ T "mail.magic_link.disclaimer" }}
 
 --
-edecán
+{{ .Brand }}

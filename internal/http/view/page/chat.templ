@@ -3,6 +3,7 @@ package page
 import (
 	"edecan/internal/http/view/component"
 	"edecan/internal/http/view/layout"
+	"edecan/internal/i18n"
 )
 
 // SessionEntry est une entrée de la liste des sessions du projet
@@ -39,9 +40,9 @@ func sessionHref(slug, id string) string { return "/projects/" + slug + "/chat/"
 // "Sessions" avec bouton "+").
 templ chatSidebar(props ChatProps) {
 	<div class="edc-rail__list-heading">
-		<span>Sessions</span>
+		<span>{ i18n.T(ctx, "nav.sessions") }</span>
 		<form method="post" action={ templ.SafeURL("/projects/" + props.ProjectSlug + "/chat/sessions") }>
-			<button type="submit" class="edc-rail__list-add" aria-label="Nouvelle session">
+			<button type="submit" class="edc-rail__list-add" aria-label={ i18n.T(ctx, "chat.new_session") }>
 				<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 					<path d="M12 5v14M5 12h14"></path>
 				</svg>
@@ -49,7 +50,7 @@ templ chatSidebar(props ChatProps) {
 		</form>
 	</div>
 	if len(props.Sessions) == 0 {
-		<div class="edc-rail__list-empty">Aucune session.</div>
+		<div class="edc-rail__list-empty">{ i18n.T(ctx, "chat.no_sessions") }</div>
 	} else {
 		for _, s := range props.Sessions {
 			<div class={ "edc-session-item", templ.KV("edc-session-item--active", s.Active) }>
@@ -59,7 +60,7 @@ templ chatSidebar(props ChatProps) {
 							if s.Title != "" {
 								{ s.Title }
 							} else {
-								Session #{ s.ID }
+								{ i18n.T(ctx, "chat.session_number", "ID", s.ID) }
 							}
 						</span>
 					</div>
@@ -73,9 +74,9 @@ templ chatSidebar(props ChatProps) {
 					<form
 						method="post"
 						action={ templ.SafeURL(sessionHref(props.ProjectSlug, s.ID) + "/delete") }
-						onsubmit="return confirm('Supprimer cette session ? Cette action est irréversible.')"
+						onsubmit={ confirmScript(i18n.T(ctx, "chat.delete_session_confirm")) }
 					>
-						<button type="submit" class="edc-session-item__delete" aria-label="Supprimer la session">
+						<button type="submit" class="edc-session-item__delete" aria-label={ i18n.T(ctx, "chat.delete_session") }>
 							<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 								<path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0l-1 14a2 2 0 01-2 2H7a2 2 0 01-2-2L4 6"></path>
 							</svg>
@@ -92,7 +93,7 @@ templ chatSidebar(props ChatProps) {
 // (SPEC §UI/UX Considerations ; cf. maquette).
 templ Chat(props ChatProps) {
 	@layout.Shell(layout.ShellProps{
-		Title:             "Chat",
+		Title:             i18n.T(ctx, "chat.page_title"),
 		UserDisplayName:   props.UserDisplayName,
 		UserRoleLabel:     props.UserRoleLabel,
 		ProjectName:       props.ProjectName,
@@ -110,14 +111,14 @@ templ Chat(props ChatProps) {
 						<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"></path>
 					</svg>
 				</div>
-				<div class="edc-empty__title">Aucune session sélectionnée</div>
-				<div class="edc-empty__subtitle">Choisissez une session dans la liste ou démarrez-en une nouvelle</div>
+				<div class="edc-empty__title">{ i18n.T(ctx, "chat.empty_title") }</div>
+				<div class="edc-empty__subtitle">{ i18n.T(ctx, "chat.empty_subtitle") }</div>
 				<form method="post" action={ templ.SafeURL("/projects/" + props.ProjectSlug + "/chat/sessions") }>
 					<button type="submit" class="edc-btn edc-btn--primary-subtle edc-btn--sm" style="margin-top:4px;">
 						<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
 							<path d="M12 5v14M5 12h14"></path>
 						</svg>
-						Nouvelle session
+						{ i18n.T(ctx, "chat.new_session") }
 					</button>
 				</form>
 				// Sur petit écran la liste des sessions est repliée dans le tiroir :
@@ -127,7 +128,7 @@ templ Chat(props ChatProps) {
 					<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 						<path d="M3 6h18M3 12h18M3 18h18"></path>
 					</svg>
-					Voir mes sessions
+					{ i18n.T(ctx, "chat.view_sessions") }
 				</button>
 			</div>
 		} else {
@@ -139,15 +140,15 @@ templ Chat(props ChatProps) {
 							if props.CurrentSession.Title != "" {
 								{ props.CurrentSession.Title }
 							} else {
-								Session #{ props.CurrentSession.ID }
+								{ i18n.T(ctx, "chat.session_number", "ID", props.CurrentSession.ID) }
 							}
 						</div>
 						<div class="edc-chat-header__sub">
 							<span class="edc-chat-header__status-dot"></span>
-							<span>Agent actif</span>
+							<span>{ i18n.T(ctx, "chat.agent_active") }</span>
 							if props.CurrentSession.TicketRef != "" {
 								<a class="edc-chat-header__ticket-link" href={ templ.SafeURL("/projects/" + props.ProjectSlug + "/tickets/" + props.CurrentSession.TicketRef) }>
-									Ticket #{ props.CurrentSession.TicketRef }
+									{ i18n.T(ctx, "chat.ticket_link", "Ref", props.CurrentSession.TicketRef) }
 								</a>
 							}
 						</div>
@@ -164,11 +165,11 @@ templ Chat(props ChatProps) {
 								<path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"></path>
 								<path d="M16 6l-4-4-4 4M12 2v13"></path>
 							</svg>
-							Partager
+							{ i18n.T(ctx, "chat.share") }
 						</button>
 						if props.AlreadyFlagged {
 							@component.Badge(component.BadgeProps{Variant: component.BadgeSuccess}) {
-								Merci pour votre retour
+								{ i18n.T(ctx, "chat.feedback_thanks") }
 							}
 						} else {
 							<button
@@ -181,7 +182,7 @@ templ Chat(props ChatProps) {
 									<path d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14z"></path>
 									<path d="M7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"></path>
 								</svg>
-								Utile
+								{ i18n.T(ctx, "chat.useful") }
 							</button>
 						}
 						if props.HasTickets && props.CurrentSession.TicketRef == "" {
@@ -192,7 +193,7 @@ templ Chat(props ChatProps) {
 								hx-target="#modal-root"
 								hx-swap="innerHTML"
 							>
-								Transformer en ticket
+								{ i18n.T(ctx, "handover.title") }
 							</button>
 						}
 					</div>
@@ -225,11 +226,11 @@ templ Chat(props ChatProps) {
 							name="content"
 							rows="1"
 							class="edc-chat__composer-input"
-							placeholder="Posez votre question…"
-							data-edc-placeholder-wide="Posez votre question… (Entrée pour envoyer)"
+							placeholder={ i18n.T(ctx, "chat.composer_placeholder") }
+							data-edc-placeholder-wide={ i18n.T(ctx, "chat.composer_placeholder_wide") }
 							required
 						></textarea>
-						<button type="submit" class="edc-chat__composer-send" aria-label="Envoyer">
+						<button type="submit" class="edc-chat__composer-send" aria-label={ i18n.T(ctx, "chat.send") }>
 							<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 								<path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path>
 							</svg>
@@ -319,7 +320,7 @@ templ AssistantStreamError(projectSlug, sessionID, message string) {
 					<path d="M23 4v6h-6M1 20v-6h6"></path>
 					<path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"></path>
 				</svg>
-				Réessayer
+				{ i18n.T(ctx, "common.retry") }
 			</button>
 		</div>
 	</div>
@@ -329,7 +330,7 @@ templ AssistantStreamError(projectSlug, sessionID, message string) {
 // signalement enregistré (SPEC §FAQ, point 29).
 templ RelevanceConfirmed() {
 	@component.Badge(component.BadgeProps{Variant: component.BadgeSuccess}) {
-		Merci pour votre retour
+		{ i18n.T(ctx, "chat.feedback_thanks") }
 	}
 }
 
@@ -344,10 +345,10 @@ templ HandoverModal(projectSlug, sessionID string) {
 		<div class="edc-modal">
 			<div class="edc-modal__header">
 				<div>
-					<h3 class="edc-modal__title">Transformer en ticket</h3>
-					<p class="edc-modal__subtitle">Brouillon généré à partir de vos échanges</p>
+					<h3 class="edc-modal__title">{ i18n.T(ctx, "handover.title") }</h3>
+					<p class="edc-modal__subtitle">{ i18n.T(ctx, "handover.subtitle") }</p>
 				</div>
-				<button type="button" class="edc-modal__close" onclick="document.getElementById('modal-root').innerHTML=''" aria-label="Fermer">
+				<button type="button" class="edc-modal__close" onclick="document.getElementById('modal-root').innerHTML=''" aria-label={ i18n.T(ctx, "common.close") }>
 					<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 						<path d="M18 6L6 18M6 6l12 12"></path>
 					</svg>
@@ -368,8 +369,8 @@ templ HandoverModal(projectSlug, sessionID string) {
 						</svg>
 					</div>
 					<div>
-						<div class="edc-handover-loading__title">Analyse de la session…</div>
-						<div class="edc-handover-loading__subtitle">L'agent rédige un brouillon de ticket</div>
+						<div class="edc-handover-loading__title">{ i18n.T(ctx, "handover.loading_title") }</div>
+						<div class="edc-handover-loading__subtitle">{ i18n.T(ctx, "handover.loading_subtitle") }</div>
 					</div>
 					<div class="edc-handover-loading__bar"><span></span></div>
 				</div>
@@ -396,16 +397,16 @@ templ HandoverDraftFragment(projectSlug, sessionID, title, body, templateName, e
 		hx-swap="innerHTML"
 	>
 		<input type="hidden" name="template" value={ templateName }/>
-		@component.Input(component.InputProps{ID: "draft-title", Name: "title", Label: "Titre", Value: title, Required: true})
+		@component.Input(component.InputProps{ID: "draft-title", Name: "title", Label: i18n.T(ctx, "common.title_field"), Value: title, Required: true})
 		<div style="margin-top:var(--space-3);">
-			@component.Textarea(component.TextareaProps{ID: "draft-body", Name: "body", Label: "Corps (Markdown)", Value: body, Rows: 12, Required: true, Mono: true})
+			@component.Textarea(component.TextareaProps{ID: "draft-body", Name: "body", Label: i18n.T(ctx, "handover.body_field"), Value: body, Rows: 12, Required: true, Mono: true})
 		</div>
 		<div class="edc-modal__footer edc-modal__footer--flush">
 			<button type="button" class="edc-btn edc-btn--ghost edc-btn--md" onclick="document.getElementById('modal-root').innerHTML=''">
-				Annuler
+				{ i18n.T(ctx, "common.cancel") }
 			</button>
 			@component.Button(component.ButtonProps{Variant: component.ButtonPrimary, Type: "submit"}) {
-				Créer le ticket
+				{ i18n.T(ctx, "handover.submit") }
 			}
 		</div>
 	</form>

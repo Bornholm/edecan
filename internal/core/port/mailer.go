@@ -15,6 +15,10 @@ type MagicLinkMail struct {
 	URL string
 	// ExpiresAt permet d'annoncer l'échéance du lien dans le message.
 	ExpiresAt time.Time
+	// Lang est le code de langue de l'interface au moment de la demande
+	// (« fr », « en », « es ») — le courriel part dans la langue de la page
+	// de connexion utilisée, la seule préférence connue du destinataire.
+	Lang string
 }
 
 // MagicLinkMailer expédie le courriel portant le lien de connexion.

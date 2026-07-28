@@ -1,12 +1,14 @@
 package page
 
 import (
+	"context"
 	"strings"
 
 	"edecan/internal/core/model"
 	"edecan/internal/http/view/component"
 	"edecan/internal/http/view/layout"
 	"edecan/internal/http/view/markdown"
+	"edecan/internal/i18n"
 )
 
 // CommentEntry est un commentaire bidirectionnel User ↔ Support
@@ -28,11 +30,11 @@ func commentRoleBadgeVariant(role model.Role) component.BadgeVariant {
 	return component.BadgeUser
 }
 
-func commentRoleLabel(role model.Role) string {
+func commentRoleLabel(ctx context.Context, role model.Role) string {
 	if role == model.RoleSupport {
-		return "Support"
+		return i18n.T(ctx, "role.support")
 	}
-	return "User"
+	return i18n.T(ctx, "role.user")
 }
 
 // commentAvatarClass colore l'avatar d'un commentaire par rôle (indigo User,
@@ -159,7 +161,7 @@ type TicketDetailProps struct {
 // composant TicketDetail).
 templ TicketDetail(props TicketDetailProps) {
 	@layout.Shell(layout.ShellProps{
-		Title:             "Ticket #" + props.Ref,
+		Title:             i18n.T(ctx, "ticket.page_title", "Ref", props.Ref),
 		UserDisplayName:   props.UserDisplayName,
 		UserRoleLabel:     props.UserRoleLabel,
 		ProjectName:       props.ProjectName,
@@ -175,9 +177,9 @@ templ TicketDetail(props TicketDetailProps) {
 				<div class="edc-ticket-header__meta">
 					@component.Badge(component.BadgeProps{Variant: ticketBadgeVariant(props.Status), Dot: true}) {
 						if props.Status == model.TicketStatusClosed {
-							fermé
+							{ i18n.T(ctx, "ticket.status_closed") }
 						} else {
-							ouvert
+							{ i18n.T(ctx, "ticket.status_open") }
 						}
 					}
 					<span class="edc-ticket-header__ref">
@@ -187,7 +189,7 @@ templ TicketDetail(props TicketDetailProps) {
 						}
 					</span>
 					if props.FromSession {
-						<span class="edc-ticket-header__via-session">Via session</span>
+						<span class="edc-ticket-header__via-session">{ i18n.T(ctx, "ticket.via_session") }</span>
 					}
 				</div>
 				<h1 class="edc-ticket-header__title">{ props.Title }</h1>
@@ -197,7 +199,7 @@ templ TicketDetail(props TicketDetailProps) {
 					<form method="post" action={ templ.SafeURL("/projects/" + props.ProjectSlug + "/tickets/" + props.Ref + "/status") }>
 						<input type="hidden" name="status" value="closed"/>
 						@component.Button(component.ButtonProps{Variant: component.ButtonDanger, Size: component.ButtonSm, Type: "submit"}) {
-							Clôturer
+							{ i18n.T(ctx, "ticket.close") }
 						}
 					</form>
 				}
@@ -205,7 +207,7 @@ templ TicketDetail(props TicketDetailProps) {
 					<form method="post" action={ templ.SafeURL("/projects/" + props.ProjectSlug + "/tickets/" + props.Ref + "/status") }>
 						<input type="hidden" name="status" value="open"/>
 						@component.Button(component.ButtonProps{Variant: component.ButtonSecondary, Size: component.ButtonSm, Type: "submit"}) {
-							Rouvrir
+							{ i18n.T(ctx, "ticket.reopen") }
 						}
 					</form>
 				}
@@ -243,7 +245,7 @@ templ TicketDetail(props TicketDetailProps) {
 							<span class="edc-ticket-comment__author">{ c.Author }</span>
 							if c.Role != "" {
 								@component.Badge(component.BadgeProps{Variant: commentRoleBadgeVariant(c.Role), Size: component.BadgeSm}) {
-									{ commentRoleLabel(c.Role) }
+									{ commentRoleLabel(ctx, c.Role) }
 								}
 							}
 							<span class="edc-ticket-comment__time">{ c.CreatedAt }</span>
@@ -266,14 +268,14 @@ templ TicketDetail(props TicketDetailProps) {
 						{ ticketCommentInitials(props.UserDisplayName) }
 					</div>
 					<div class="edc-ticket-composer__col">
-						@component.Textarea(component.TextareaProps{ID: "comment-body", Name: "body", Placeholder: "Ajouter un commentaire…", Rows: 3, Required: true})
+						@component.Textarea(component.TextareaProps{ID: "comment-body", Name: "body", Placeholder: i18n.T(ctx, "ticket.comment_placeholder"), Rows: 3, Required: true})
 						<div id="comment-attachments-preview" class="edc-ticket-composer__attachments"></div>
 						<div class="edc-ticket-composer__actions">
-							<label for="comment-attachments-input" class="edc-ticket-composer__attach" title="Joindre un fichier à ce commentaire">
+							<label for="comment-attachments-input" class="edc-ticket-composer__attach" title={ i18n.T(ctx, "ticket.attach_hint_comment") }>
 								<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 									<path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"></path>
 								</svg>
-								Joindre un fichier
+								{ i18n.T(ctx, "common.attach_file") }
 							</label>
 							<input
 								id="comment-attachments-input"
@@ -284,7 +286,7 @@ templ TicketDetail(props TicketDetailProps) {
 								onchange="document.getElementById('comment-attachments-preview').textContent = this.files.length ? Array.from(this.files).map(f => f.name).join(', ') : ''"
 							/>
 							@component.Button(component.ButtonProps{Variant: component.ButtonPrimary, Size: component.ButtonSm, Type: "submit"}) {
-								Commenter
+								{ i18n.T(ctx, "ticket.comment_submit") }
 							}
 						</div>
 					</div>

@@ -179,7 +179,7 @@ func (c *Config) Validate() error {
 		if _, dup := templates[t.Name]; dup {
 			return fmt.Errorf("modèle de ticket %q: nom dupliqué", t.Name)
 		}
-		if t.Body == "" {
+		if t.Body.Empty() {
 			return fmt.Errorf("modèle de ticket %q: body requis", t.Name)
 		}
 		if slices.Contains(t.Tags, "") {

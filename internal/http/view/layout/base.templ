@@ -2,6 +2,8 @@
 // (SPEC §UI/UX Considerations).
 package layout
 
+import "edecan/internal/i18n"
+
 // Base est le layout HTML racine : thème sombre par défaut (mode clair via
 // data-theme="light", cf. tokens/colors.css), polices Figtree/JetBrains Mono,
 // HTMX pour le streaming et les fragments (PLAN.md §Phase 7).
@@ -12,14 +14,14 @@ package layout
 // le JavaScript applicatif (feedback de streaming, copie, partage…).
 templ Base(title string) {
 	<!DOCTYPE html>
-	<html lang="fr" data-theme="dark">
+	<html lang={ i18n.Lang(ctx) } data-theme="dark">
 		<head>
 			<meta charset="UTF-8"/>
 			// viewport-fit=cover active les variables env(safe-area-inset-*) : les
 			// barres du chat (topbar, composer) s'écartent alors des encoches et de
 			// l'indicateur d'accueil des téléphones à écran plein bord.
 			<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
-			<title>{ title } · edecán</title>
+			<title>{ title } · { BrandTitle }</title>
 			<script>
 				(function() {
 					var stored = localStorage.getItem('edc-theme');

@@ -77,7 +77,7 @@ func NewMagicLinkService(
 //
 // C'est aussi pourquoi l'expédition SMTP est faite en arrière-plan : le temps
 // de réponse ne doit pas davantage trahir l'existence du destinataire.
-func (s *MagicLinkService) RequestLink(ctx context.Context, rawEmail string) error {
+func (s *MagicLinkService) RequestLink(ctx context.Context, rawEmail, lang string) error {
 	email := normalizeEmail(rawEmail)
 	if email == "" {
 		return nil
@@ -112,6 +112,7 @@ func (s *MagicLinkService) RequestLink(ctx context.Context, rawEmail string) err
 		To:        email,
 		URL:       s.baseURL + "/auth/magic-link/callback?token=" + token,
 		ExpiresAt: link.ExpiresAt,
+		Lang:      lang,
 	}
 	go func() {
 		// Contexte propre : la requête HTTP qui a déclenché l'envoi est déjà

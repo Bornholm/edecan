@@ -2,11 +2,13 @@ package llm
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/bornholm/genai/llm"
 
 	"edecan/internal/core/model"
+	"edecan/internal/i18n"
 )
 
 // toolTurnHistory construit un historique persisté représentant un tour
@@ -26,7 +28,7 @@ func toolTurnHistory() []model.Message {
 // tel quel dans le contexte du modèle — c'est ce qui donne à l'agent la mémoire
 // de ses propres recherches aux tours suivants.
 func TestToLLMMessagesReplaysToolTurn(t *testing.T) {
-	messages := toLLMMessages("consigne système", toolTurnHistory())
+	messages := toLLMMessages(context.Background(), "consigne système", toolTurnHistory())
 
 	if len(messages) != 5 {
 		t.Fatalf("attendu 5 messages (système + 4), obtenu %d", len(messages))
@@ -66,12 +68,14 @@ func TestToLLMMessagesDropsOrphanToolResult(t *testing.T) {
 	// Historique tronqué : le message d'appels a été coupé.
 	truncated := toolTurnHistory()[2:]
 
-	messages := toLLMMessages("", truncated)
+	// Le message système n'est jamais vide : même sans prompt configuré, la
+	// directive de langue en produit un (cf. withLanguageDirective).
+	messages := toLLMMessages(context.Background(), "", truncated)
 
-	if len(messages) != 1 {
-		t.Fatalf("attendu le seul message conversationnel, obtenu %d messages", len(messages))
+	if len(messages) != 2 {
+		t.Fatalf("attendu le message système et le seul message conversationnel, obtenu %d messages", len(messages))
 	}
-	if _, ok := messages[0].(llm.ToolMessage); ok {
+	if _, ok := messages[1].(llm.ToolMessage); ok {
 		t.Fatal("le résultat d'outil orphelin ne doit pas être rejoué")
 	}
 }
@@ -84,15 +88,15 @@ func TestToLLMMessagesDropsCallWithoutResult(t *testing.T) {
 	// Retire le résultat, en conservant l'appel.
 	history = append(history[:2], history[3])
 
-	messages := toLLMMessages("", history)
+	messages := toLLMMessages(context.Background(), "", history)
 
 	for _, m := range messages {
 		if _, ok := m.(llm.ToolCallsMessage); ok {
 			t.Fatal("l'appel d'outil sans résultat ne doit pas être rejoué")
 		}
 	}
-	if len(messages) != 2 {
-		t.Fatalf("attendu les 2 messages conversationnels, obtenu %d", len(messages))
+	if len(messages) != 3 {
+		t.Fatalf("attendu le message système et les 2 messages conversationnels, obtenu %d", len(messages))
 	}
 }
 
@@ -211,5 +215,41 @@ func TestStreamPlainEmitsNoToolTurn(t *testing.T) {
 		if len(chunk.ToolTurn) > 0 {
 			t.Fatalf("aucun tour d'outil attendu, obtenu %d messages", len(chunk.ToolTurn))
 		}
+	}
+}
+
+// TestToLLMMessagesInjecteLaLangue : le prompt système envoyé au modèle doit
+// porter la langue négociée pour la requête, faute de quoi l'agent répondrait
+// dans la langue de sa consigne configurée quel que soit le choix de
+// l'utilisateur (cf. withLanguageDirective).
+func TestToLLMMessagesInjecteLaLangue(t *testing.T) {
+	cases := map[string]string{
+		"fr": "français",
+		"en": "English",
+		"es": "español",
+	}
+
+	for lang, attendu := range cases {
+		ctx := i18n.WithLanguage(context.Background(), i18n.Parse(lang))
+		messages := toLLMMessages(ctx, "consigne système", nil)
+
+		if len(messages) != 1 {
+			t.Fatalf("%s: attendu le seul message système, obtenu %d", lang, len(messages))
+		}
+		content := messages[0].Content()
+		if !strings.Contains(content, "consigne système") {
+			t.Errorf("%s: la consigne configurée a disparu du prompt: %q", lang, content)
+		}
+		if !strings.Contains(content, attendu) {
+			t.Errorf("%s: directive de langue absente, attendu %q dans %q", lang, attendu, content)
+		}
+	}
+
+	// Sans consigne configurée, la directive constitue à elle seule le prompt
+	// système — la langue s'applique quand même.
+	ctx := i18n.WithLanguage(context.Background(), i18n.Parse("es"))
+	messages := toLLMMessages(ctx, "", nil)
+	if len(messages) != 1 || !strings.Contains(messages[0].Content(), "español") {
+		t.Errorf("sans consigne configurée, la directive de langue doit subsister: %v", messages)
 	}
 }

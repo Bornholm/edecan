@@ -20,6 +20,7 @@ import (
 	"edecan/internal/core/service"
 	"edecan/internal/http/view/component"
 	"edecan/internal/http/view/layout"
+	"edecan/internal/i18n"
 	"edecan/internal/registry"
 )
 
@@ -38,8 +39,10 @@ type Handlers struct {
 	// courriel n'est pas activée (magic_link.enabled) — les routes et le
 	// formulaire correspondants sont alors inexistants.
 	MagicLinkService *service.MagicLinkService
-	// MagicLinkLabel est le libellé du bouton d'envoi du lien.
-	MagicLinkLabel string
+	// MagicLinkLabel est le libellé configuré du bouton d'envoi du lien
+	// (magic_link.label), possiblement décliné par langue. Vide, le libellé
+	// traduit s'applique (cf. magicLinkLabel).
+	MagicLinkLabel i18n.Localized
 	Logger         *slog.Logger
 	// BaseURL est l'URL publique absolue du service (cfg.Server.BaseURL), sans
 	// slash final — utilisée pour composer les liens de partage
@@ -73,14 +76,15 @@ func currentUser(r *http.Request) *model.User {
 // writeServiceError traduit les erreurs métier communes en réponse HTTP
 // (SPEC §Sécurité : autorisation systématique côté serveur).
 func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
+	ctx := r.Context()
 	switch {
 	case errors.Is(err, service.ErrNotFound):
-		http.Error(w, "introuvable", http.StatusNotFound)
+		http.Error(w, i18n.T(ctx, "common.not_found"), http.StatusNotFound)
 	case errors.Is(err, service.ErrForbidden):
-		http.Error(w, "accès refusé", http.StatusForbidden)
+		http.Error(w, i18n.T(ctx, "common.forbidden"), http.StatusForbidden)
 	default:
-		slog.ErrorContext(r.Context(), "erreur de traitement", "error", err)
-		http.Error(w, "erreur interne", http.StatusInternalServerError)
+		slog.ErrorContext(ctx, "erreur de traitement", "error", err)
+		http.Error(w, i18n.T(ctx, "common.internal_error"), http.StatusInternalServerError)
 	}
 }
 
@@ -136,4 +140,26 @@ func (h *Handlers) projectOptions(user *model.User) []layout.ProjectOption {
 		opts = append(opts, layout.ProjectOption{Slug: string(a.Project.ID), Name: a.Project.Name})
 	}
 	return opts
+}
+
+// magicLinkLabel retourne le libellé du bouton d'envoi du lien de connexion :
+// celui de la configuration s'il est renseigné — l'exploitant qui le fixe
+// choisit sa formulation, y compris sa langue —, sinon le libellé traduit.
+func (h *Handlers) magicLinkLabel(ctx context.Context) string {
+	if label := h.MagicLinkLabel.Resolve(ctx); label != "" {
+		return label
+	}
+	return i18n.T(ctx, "login.magic_link_default")
+}
+
+// formatDateTime et formatTime rendent un instant selon le gabarit de date de
+// la langue courante (clés format.datetime / format.time des catalogues) —
+// une date au format « 02/01/2006 » n'a pas le même sens pour un lecteur
+// anglophone.
+func formatDateTime(ctx context.Context, t time.Time) string {
+	return t.Local().Format(i18n.T(ctx, "format.datetime"))
+}
+
+func formatTime(ctx context.Context, t time.Time) string {
+	return t.Local().Format(i18n.T(ctx, "format.time"))
 }

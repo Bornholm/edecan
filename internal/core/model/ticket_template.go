@@ -1,5 +1,7 @@
 package model
 
+import "edecan/internal/i18n"
+
 // TicketTemplate est un modèle de rédaction de ticket (rapport de bug,
 // demande d'évolution…). Body est un squelette Markdown : lors du handover,
 // l'agent choisit parmi les modèles candidats celui qui correspond le mieux à
@@ -11,8 +13,8 @@ package model
 // modèle.
 type TicketTemplate struct {
 	Name  string
-	Label string
-	Body  string
+	Label i18n.Localized
+	Body  i18n.Localized
 	Tags  []string
 }
 

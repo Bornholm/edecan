@@ -1,10 +1,12 @@
 package llm
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"edecan/internal/core/model"
+	"edecan/internal/i18n"
 )
 
 func TestParseDraft(t *testing.T) {
@@ -53,14 +55,14 @@ func TestParseDraft(t *testing.T) {
 }
 
 func TestDraftInstruction(t *testing.T) {
-	sans := draftInstruction(nil)
+	sans := draftInstruction(context.Background(), nil)
 	if strings.Contains(sans, "MODELE:") {
 		t.Fatalf("sans candidat, l'instruction ne doit pas demander de ligne MODELE :\n%s", sans)
 	}
 
-	avec := draftInstruction([]model.TicketTemplate{
-		{Name: "rapport-bug", Label: "Rapport de bug", Body: "## Étapes de reproduction"},
-		{Name: "evolution", Label: "evolution", Body: "## Besoin"},
+	avec := draftInstruction(context.Background(), []model.TicketTemplate{
+		{Name: "rapport-bug", Label: i18n.Static("Rapport de bug"), Body: i18n.Static("## Étapes de reproduction")},
+		{Name: "evolution", Label: i18n.Static("evolution"), Body: i18n.Static("## Besoin")},
 	})
 	for _, attendu := range []string{"MODELE:", "rapport-bug", "(Rapport de bug)", "evolution", "## Étapes de reproduction", "## Besoin"} {
 		if !strings.Contains(avec, attendu) {

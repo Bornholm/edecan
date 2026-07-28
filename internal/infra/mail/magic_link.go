@@ -22,22 +22,30 @@ import (
 	"time"
 
 	"edecan/internal/core/port"
+	"edecan/internal/i18n"
 )
 
 //go:embed templates/magic_link.html.tmpl templates/magic_link.txt.tmpl
 var templates embed.FS
 
+// Les gabarits reçoivent une fonction T liée à la langue du destinataire :
+// une seule mise en page pour les trois langues, plutôt qu'un jeu de fichiers
+// par langue à maintenir en parallèle. Les gabarits de référence sont analysés
+// une fois puis clonés par message — Funcs muterait un gabarit partagé, et
+// deux courriels peuvent partir en même temps dans des langues différentes.
 var (
-	htmlTemplate = template.Must(template.ParseFS(templates, "templates/magic_link.html.tmpl"))
-	textTemplate = texttemplate.Must(texttemplate.ParseFS(templates, "templates/magic_link.txt.tmpl"))
+	htmlTemplate = template.Must(template.New("magic_link.html.tmpl").
+			Funcs(template.FuncMap{"T": placeholderT}).
+			ParseFS(templates, "templates/magic_link.html.tmpl"))
+	textTemplate = texttemplate.Must(texttemplate.New("magic_link.txt.tmpl").
+			Funcs(texttemplate.FuncMap{"T": placeholderT}).
+			ParseFS(templates, "templates/magic_link.txt.tmpl"))
 )
 
-// DefaultSubject est l'objet du courriel de connexion quand la configuration
-// n'en impose pas d'autre (cf. Config.Subject).
-const DefaultSubject = "Votre lien de connexion à edecán"
-
-// expiresAtLayout formate l'échéance du lien pour un lecteur francophone.
-const expiresAtLayout = "02/01/2006 à 15:04"
+// placeholderT n'est là que pour permettre l'analyse des gabarits au
+// chargement : la vraie fonction, liée à une langue, est fournie à l'exécution
+// (cf. compose).
+func placeholderT(string, ...any) string { return "" }
 
 // dialTimeout borne l'établissement de la connexion SMTP — l'envoi se fait en
 // arrière-plan de la requête HTTP, il ne doit pas s'éterniser pour autant.
@@ -57,17 +65,22 @@ type Config struct {
 	// serveur n'est plus garantie.
 	InsecureSkipVerify bool
 	From               string
-	FromName           string
-	// Subject est l'objet du courriel ; vide, DefaultSubject s'applique.
-	Subject string
+	FromName           i18n.Localized
+	// Subject est l'objet du courriel, possiblement décliné par langue ;
+	// vide, l'objet traduit s'applique (cf. subject).
+	Subject i18n.Localized
+	// Brand est l'enseigne citée dans le message (branding.title).
+	Brand string
 }
 
-// subject retourne l'objet du courriel, avec son défaut.
-func (c Config) subject() string {
-	if c.Subject == "" {
-		return DefaultSubject
+// subject retourne l'objet du courriel : celui de la configuration s'il est
+// renseigné — l'exploitant qui le fixe choisit sa formulation, y compris sa
+// langue —, sinon l'objet traduit dans la langue du destinataire.
+func (c Config) subject(ctx context.Context) string {
+	if subject := c.Subject.Resolve(ctx); subject != "" {
+		return subject
 	}
-	return c.Subject
+	return i18n.T(ctx, "mail.magic_link.subject", "Brand", c.Brand)
 }
 
 // tlsConfig est la configuration TLS commune au TLS implicite et à STARTTLS.
@@ -103,36 +116,54 @@ func (m *SMTPMailer) SendMagicLink(ctx context.Context, msg port.MagicLinkMail) 
 }
 
 // templateData est le jeu de données exposé aux deux gabarits — l'échéance y
-// est déjà formatée, un gabarit n'a pas à connaître de layout Go.
+// est déjà formatée, un gabarit n'a pas à connaître de layout Go. Brand est
+// l'enseigne configurée (branding.title).
 type templateData struct {
 	To        string
 	URL       string
 	ExpiresAt string
+	Brand     string
 }
 
 func (m *SMTPMailer) compose(msg port.MagicLinkMail) ([]byte, error) {
+	// Contexte de langue reconstitué à partir du code transporté par le
+	// message : l'envoi est asynchrone, le contexte de la requête d'origine
+	// n'existe plus (cf. service.MagicLinkService.RequestLink).
+	ctx := i18n.WithLanguage(context.Background(), i18n.Parse(msg.Lang))
+	translate := func(id string, args ...any) string { return i18n.T(ctx, id, args...) }
+
 	data := templateData{
 		To:        msg.To,
 		URL:       msg.URL,
-		ExpiresAt: msg.ExpiresAt.Local().Format(expiresAtLayout),
+		ExpiresAt: msg.ExpiresAt.Local().Format(i18n.T(ctx, "format.datetime")),
+		Brand:     m.cfg.Brand,
+	}
+
+	textTmpl, err := textTemplate.Clone()
+	if err != nil {
+		return nil, fmt.Errorf("clonage du gabarit texte du lien de connexion: %w", err)
+	}
+	htmlTmpl, err := htmlTemplate.Clone()
+	if err != nil {
+		return nil, fmt.Errorf("clonage du gabarit HTML du lien de connexion: %w", err)
 	}
 
 	var text, html bytes.Buffer
-	if err := textTemplate.ExecuteTemplate(&text, "magic_link.txt.tmpl", data); err != nil {
+	if err := textTmpl.Funcs(texttemplate.FuncMap{"T": translate}).ExecuteTemplate(&text, "magic_link.txt.tmpl", data); err != nil {
 		return nil, fmt.Errorf("rendu du gabarit texte du lien de connexion: %w", err)
 	}
-	if err := htmlTemplate.ExecuteTemplate(&html, "magic_link.html.tmpl", data); err != nil {
+	if err := htmlTmpl.Funcs(template.FuncMap{"T": translate}).ExecuteTemplate(&html, "magic_link.html.tmpl", data); err != nil {
 		return nil, fmt.Errorf("rendu du gabarit HTML du lien de connexion: %w", err)
 	}
 
 	var buf bytes.Buffer
 	mp := multipart.NewWriter(&buf)
 
-	from := (&mail.Address{Name: m.cfg.FromName, Address: m.cfg.From}).String()
+	from := (&mail.Address{Name: m.cfg.FromName.Resolve(ctx), Address: m.cfg.From}).String()
 	headers := []string{
 		"From: " + from,
 		"To: " + (&mail.Address{Address: msg.To}).String(),
-		"Subject: " + mime.QEncoding.Encode("utf-8", m.cfg.subject()),
+		"Subject: " + mime.QEncoding.Encode("utf-8", m.cfg.subject(ctx)),
 		"Date: " + time.Now().Format(time.RFC1123Z),
 		"MIME-Version: 1.0",
 		// multipart/alternative : le client affiche la dernière partie qu'il

@@ -12,6 +12,7 @@ import (
 
 	"edecan/internal/core/model"
 	"edecan/internal/core/port"
+	"edecan/internal/i18n"
 )
 
 // forceAnswerInstruction est injecté dans l'historique lorsque le plafond
@@ -74,7 +75,7 @@ var _ port.ChatAgent = (*ChatAgent)(nil)
 // spécifique à chaque provider) ; seule la réponse finale, une fois tous les
 // outils résolus, est livrée au consommateur (cf. streamWithTools).
 func (a *ChatAgent) StreamReply(ctx context.Context, agent model.Agent, history []model.Message) (<-chan port.ChatChunk, error) {
-	messages := toLLMMessages(agent.SystemPrompt, history)
+	messages := toLLMMessages(ctx, agent.SystemPrompt, history)
 
 	if len(agent.MCPServers) == 0 {
 		return a.streamPlain(ctx, messages, agent.MaxCompletionTokens, agent.ReasoningEffort)
@@ -394,7 +395,7 @@ func (a *ChatAgent) Summarize(ctx context.Context, agent model.Agent, history []
 	// Le résumé porte sur les échanges, pas sur la mécanique d'outils : rejouer
 	// les tours d'outils ici ne ferait qu'alourdir le contexte, et exposerait au
 	// risque d'un tour dépareillé si la fenêtre à résumer coupe l'un d'eux.
-	messages := toLLMMessages(agent.SystemPrompt, model.ConversationOnly(history))
+	messages := toLLMMessages(ctx, agent.SystemPrompt, model.ConversationOnly(history))
 	messages = append(messages, llm.NewMessage(llm.RoleUser, summaryInstruction))
 
 	resp, err := a.client.ChatCompletion(ctx, llm.WithMessages(messages...))
@@ -413,8 +414,8 @@ func (a *ChatAgent) Summarize(ctx context.Context, agent model.Agent, history []
 func (a *ChatAgent) DraftTicket(ctx context.Context, agent model.Agent, history []model.Message, candidates []model.TicketTemplate) (title string, body string, templateName string, err error) {
 	// Comme pour Summarize : le brouillon se rédige à partir des échanges, pas
 	// du déroulé technique des appels d'outils.
-	messages := toLLMMessages(agent.SystemPrompt, model.ConversationOnly(history))
-	messages = append(messages, llm.NewMessage(llm.RoleUser, draftInstruction(candidates)))
+	messages := toLLMMessages(ctx, agent.SystemPrompt, model.ConversationOnly(history))
+	messages = append(messages, llm.NewMessage(llm.RoleUser, draftInstruction(ctx, candidates)))
 
 	resp, err := a.client.ChatCompletion(ctx, llm.WithMessages(messages...))
 	if err != nil {
@@ -430,12 +431,23 @@ func (a *ChatAgent) DraftTicket(ctx context.Context, agent model.Agent, history 
 	return title, body, templateName, nil
 }
 
+// formatMarkersNotice protège les marqueurs exploités par parseDraft : le
+// prompt système impose désormais une langue de réponse (cf.
+// withLanguageDirective), et un modèle zélé traduirait « TITRE: » en
+// « TITLE: » — le brouillon repartirait alors sans titre. La consigne ne cite
+// que les marqueurs réellement attendus : mentionner MODELE: sans candidat
+// inviterait le modèle à produire une ligne dont personne ne veut.
+func formatMarkersNotice(markers string) string {
+	return "Les étiquettes " + markers + " sont des marqueurs de format : " +
+		"reproduis-les à l'identique, sans les traduire. Seul leur contenu suit la langue de l'utilisateur.\n"
+}
+
 // draftInstruction construit l'instruction de rédaction du brouillon. Sans
 // candidat, le format historique (titre + corps) est conservé ; avec
 // candidats, l'agent doit d'abord choisir le modèle le plus adapté à la
 // nature de la demande et annoncer son choix sur une ligne MODELE, exploitée
 // par parseDraft.
-func draftInstruction(candidates []model.TicketTemplate) string {
+func draftInstruction(ctx context.Context, candidates []model.TicketTemplate) string {
 	var b strings.Builder
 	b.WriteString("À partir de la conversation précédente, rédige un brouillon de ticket de support. ")
 	if len(candidates) > 0 {
@@ -447,29 +459,56 @@ func draftInstruction(candidates []model.TicketTemplate) string {
 			b.WriteString("\nMODELE « ")
 			b.WriteString(t.Name)
 			b.WriteString(" »")
-			// Le libellé d'affichage, quand il diffère de l'identifiant, décrit
-			// la vocation du modèle en clair — un indice de plus pour le choix.
-			if t.Label != "" && t.Label != t.Name {
+			// Libellé et squelette sont repris dans la langue du demandeur : le
+			// brouillon produit atterrit tel quel dans la modale de handover,
+			// puis dans le ticket — il doit être rédigé dans la langue de la
+			// conversation, pas dans celle de cette consigne.
+			label := t.Label.Resolve(ctx)
+			if label != "" && label != t.Name {
 				b.WriteString(" (")
-				b.WriteString(t.Label)
+				b.WriteString(label)
 				b.WriteString(")")
 			}
 			b.WriteString(" :\n")
-			b.WriteString(strings.TrimSpace(t.Body))
+			b.WriteString(strings.TrimSpace(t.Body.Resolve(ctx)))
 			b.WriteString("\n")
 		}
 		b.WriteString("\nRéponds STRICTEMENT au format suivant, sans texte additionnel :\n" +
 			"MODELE: <nom du modèle choisi>\n" +
 			"TITRE: <titre court>\n" +
 			"---\n" +
-			"<corps du ticket en Markdown>")
+			"<corps du ticket en Markdown>\n" +
+			formatMarkersNotice("MODELE:, TITRE: et le séparateur ---"))
 		return b.String()
 	}
 	b.WriteString("Réponds STRICTEMENT au format suivant, sans texte additionnel :\n" +
 		"TITRE: <titre court>\n" +
 		"---\n" +
-		"<corps du ticket en Markdown>")
+		"<corps du ticket en Markdown>\n" +
+		formatMarkersNotice("TITRE: et le séparateur ---"))
 	return b.String()
+}
+
+// withLanguageDirective complète le prompt système de l'agent par la langue
+// de l'interlocuteur, telle que négociée pour la requête en cours
+// (cf. internal/i18n) : sans elle, le modèle répond dans la langue de son
+// prompt système — figé par la configuration — ou dans celle qu'il devine des
+// échanges, alors que l'utilisateur a explicitement choisi la sienne.
+//
+// Trois précautions, parce qu'un prompt configuré contient très souvent une
+// consigne de langue en dur (« réponds en français ») que la directive doit
+// pouvoir contredire : elle est placée en dernier, séparée par un filet pour
+// ne pas se fondre dans le paragraphe précédent, et son texte se déclare
+// explicitement prioritaire sur toute indication antérieure. Elle est de plus
+// rédigée dans la langue visée, ce qui la renforce encore.
+//
+// Elle s'applique même sans prompt système configuré.
+func withLanguageDirective(ctx context.Context, systemPrompt string) string {
+	directive := i18n.T(ctx, "prompt.language")
+	if systemPrompt == "" {
+		return directive
+	}
+	return systemPrompt + "\n\n---\n\n" + directive
 }
 
 // toLLMMessages reconstruit le contexte envoyé au modèle à partir de
@@ -483,10 +522,10 @@ func draftInstruction(candidates []model.TicketTemplate) string {
 // API de complétion et ferait échouer la requête. Le cas se produit dès que
 // l'historique est tronqué au milieu d'un tour (cf. résumé de contexte,
 // service.ChatService.llmContext).
-func toLLMMessages(systemPrompt string, history []model.Message) []llm.Message {
+func toLLMMessages(ctx context.Context, systemPrompt string, history []model.Message) []llm.Message {
 	messages := make([]llm.Message, 0, len(history)+1)
-	if systemPrompt != "" {
-		messages = append(messages, llm.NewMessage(llm.RoleSystem, systemPrompt))
+	if prompt := withLanguageDirective(ctx, systemPrompt); prompt != "" {
+		messages = append(messages, llm.NewMessage(llm.RoleSystem, prompt))
 	}
 
 	results := make(map[string]bool, len(history))

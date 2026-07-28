@@ -3,6 +3,7 @@ package page
 import (
 	"edecan/internal/http/view/component"
 	"edecan/internal/http/view/layout"
+	"edecan/internal/i18n"
 )
 
 // NoProjectAccess s'affiche quand l'utilisateur authentifié n'appartient à
@@ -11,7 +12,7 @@ import (
 // d'authentification afin que l'utilisateur puisse la transmettre à un
 // administrateur pour obtenir l'accès (SPEC §Edge Cases).
 templ NoProjectAccess(email string) {
-	@layout.Base("Aucun projet") {
+	@layout.Base(i18n.T(ctx, "no_project.page_title")) {
 		<div class="edc-login">
 			<div class="edc-login__card">
 				<div class="edc-login__brand">
@@ -20,18 +21,14 @@ templ NoProjectAccess(email string) {
 							<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"></path>
 						</svg>
 					</span>
-					<span class="edc-login__name">edecán</span>
+					<span class="edc-login__name">{ layout.BrandTitle }</span>
 				</div>
-				<h1 class="edc-empty-state__title">Aucun projet associé</h1>
-				<p class="edc-login__subtitle">
-					Votre compte n'est associé à aucun projet pour le moment.
-					Transmettez l'adresse email ci-dessous à un administrateur
-					afin qu'il vous accorde l'accès.
-				</p>
+				<h1 class="edc-empty-state__title">{ i18n.T(ctx, "no_project.title") }</h1>
+				<p class="edc-login__subtitle">{ i18n.T(ctx, "no_project.body") }</p>
 				<div class="edc-empty-state__email">{ email }</div>
 				<form method="post" action="/logout" style="width:100%;">
 					@component.Button(component.ButtonProps{Variant: component.ButtonSecondary, Type: "submit", FullWidth: true}) {
-						Se déconnecter
+						{ i18n.T(ctx, "no_project.logout") }
 					}
 				</form>
 			</div>

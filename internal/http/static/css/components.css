@@ -1644,6 +1644,54 @@ html[data-theme="light"] .edc-theme-icon--moon {
   text-align: left;
 }
 
+/* Sélecteur de langue de la page de connexion — trois liens ?lang=, le choix
+   étant mémorisé côté serveur en cookie. */
+.edc-login__langs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.edc-login__lang {
+  font-size: var(--text-xs);
+  color: var(--fg-3);
+  text-decoration: none;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+}
+.edc-login__lang:hover {
+  color: var(--fg-1);
+  background: var(--bg-subtle);
+}
+.edc-login__lang--active {
+  color: var(--fg-1);
+  font-weight: var(--weight-medium);
+}
+/* Attribution « Propulsé par edecán » — conservée même lorsque l'enseigne est
+   personnalisée (branding.title). */
+.edc-login__footer {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--fg-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.edc-login__footer-link {
+  color: var(--fg-2);
+  text-decoration: none;
+  font-weight: var(--weight-medium);
+}
+.edc-login__footer-link:hover {
+  text-decoration: underline;
+}
+.edc-login__footer-version {
+  font-family: var(--font-mono);
+  color: var(--fg-3);
+  opacity: 0.75;
+}
+
 /* ── Empty state (ex. utilisateur sans projet associé) ── */
 .edc-empty-state__title {
   font-size: var(--text-lg);

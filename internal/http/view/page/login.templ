@@ -2,8 +2,10 @@ package page
 
 import (
 	"edecan/internal/auth"
+	"edecan/internal/build"
 	"edecan/internal/http/view/component"
 	"edecan/internal/http/view/layout"
+	"edecan/internal/i18n"
 )
 
 // LoginProps configure la page de connexion. MagicLinkLabel, non vide, active
@@ -20,8 +22,12 @@ type LoginProps struct {
 // Login affiche le choix de fournisseur d'identité OIDC, dans une carte
 // centrée reprenant l'identité visuelle de l'app (logo, fond sombre — cf.
 // maquette Design system Edecàn/ui_kits/edecan/index.html).
+//
+// L'enseigne de la carte est celle configurée (branding.title) ; le pied de
+// carte conserve l'attribution « Propulsé par edecán », sa version et le lien
+// vers le dépôt.
 templ Login(props LoginProps) {
-	@layout.Base("Connexion") {
+	@layout.Base(i18n.T(ctx, "login.page_title")) {
 		<div class="edc-login">
 			<div class="edc-login__card">
 				<div class="edc-login__brand">
@@ -30,22 +36,22 @@ templ Login(props LoginProps) {
 							<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"></path>
 						</svg>
 					</span>
-					<span class="edc-login__name">edecán</span>
+					<span class="edc-login__name">{ layout.BrandTitle }</span>
 				</div>
-				<p class="edc-login__subtitle">Connectez-vous pour accéder à votre support</p>
+				<p class="edc-login__subtitle">{ i18n.T(ctx, "login.subtitle") }</p>
 				if props.Error != "" {
-					@component.Toast(component.ToastProps{Variant: component.ToastError, Title: "Connexion impossible", Message: props.Error})
+					@component.Toast(component.ToastProps{Variant: component.ToastError, Title: i18n.T(ctx, "login.error_title"), Message: props.Error})
 				}
 				if props.Notice != "" {
-					@component.Toast(component.ToastProps{Variant: component.ToastSuccess, Title: "Lien envoyé", Message: props.Notice})
+					@component.Toast(component.ToastProps{Variant: component.ToastSuccess, Title: i18n.T(ctx, "login.notice_title"), Message: props.Notice})
 				}
 				if len(props.IdPs) > 0 {
 					<div class="edc-login__providers">
-						<p class="edc-login__providers-label">Se connecter avec</p>
+						<p class="edc-login__providers-label">{ i18n.T(ctx, "login.providers_label") }</p>
 						for _, idp := range props.IdPs {
 							<form method="get" action={ templ.SafeURL("/auth/" + idp.Name + "/start") }>
 								@component.Button(component.ButtonProps{Variant: component.ButtonPrimary, Type: "submit", FullWidth: true}) {
-									{ idp.Label }
+									{ idp.Label.Resolve(ctx) }
 								}
 							</form>
 						}
@@ -54,14 +60,14 @@ templ Login(props LoginProps) {
 				if props.MagicLinkLabel != "" {
 					<form method="post" action="/auth/magic-link" class="edc-login__magic">
 						if len(props.IdPs) > 0 {
-							<p class="edc-login__providers-label">ou par courriel</p>
+							<p class="edc-login__providers-label">{ i18n.T(ctx, "login.or_by_email") }</p>
 						}
 						@component.Input(component.InputProps{
 							ID:          "magic-link-email",
 							Name:        "email",
 							Type:        "email",
-							Label:       "Adresse électronique",
-							Placeholder: "vous@exemple.com",
+							Label:       i18n.T(ctx, "login.email_label"),
+							Placeholder: i18n.T(ctx, "login.email_placeholder"),
 							Required:    true,
 						})
 						@component.Button(component.ButtonProps{Variant: component.ButtonSecondary, Type: "submit", FullWidth: true}) {
@@ -69,7 +75,32 @@ templ Login(props LoginProps) {
 						}
 					</form>
 				}
+				@languageSwitcher()
+				<p class="edc-login__footer">
+					{ i18n.T(ctx, "login.powered_by") }
+					<a class="edc-login__footer-link" href={ templ.SafeURL(layout.UpstreamURL) } target="_blank" rel="noopener noreferrer">
+						{ layout.DefaultBrandTitle }
+					</a>
+					<span class="edc-login__footer-version">{ build.ShortVersion }</span>
+				</p>
 			</div>
 		</div>
 	}
+}
+
+// languageSwitcher propose les langues disponibles sous forme de liens
+// ?lang= — le middleware i18n mémorise le choix en cookie, il n'y a donc rien
+// à soumettre ni de JavaScript à embarquer.
+templ languageSwitcher() {
+	<nav class="edc-login__langs" aria-label={ i18n.T(ctx, "login.language_label") }>
+		for _, tag := range i18n.Supported {
+			<a
+				class={ "edc-login__lang", templ.KV("edc-login__lang--active", tag == i18n.Language(ctx)) }
+				href={ templ.SafeURL("/login?lang=" + tag.String()) }
+				hreflang={ tag.String() }
+			>
+				{ i18n.NativeName(tag) }
+			</a>
+		}
+	</nav>
 }

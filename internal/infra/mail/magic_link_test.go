@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"edecan/internal/core/port"
+	"edecan/internal/i18n"
 )
 
 // TestComposeProduitLesDeuxRepresentations vérifie que le message est bien un
@@ -20,7 +21,8 @@ func TestComposeProduitLesDeuxRepresentations(t *testing.T) {
 		Host:     "smtp.exemple.com",
 		Port:     587,
 		From:     "support@exemple.com",
-		FromName: "Support edecán",
+		FromName: i18n.Static("Support edecán"),
+		Brand:    "edecán",
 	})
 
 	link := "https://edecan.exemple.com/auth/magic-link/callback?token=abc123"
@@ -28,6 +30,7 @@ func TestComposeProduitLesDeuxRepresentations(t *testing.T) {
 		To:        "membre@exemple.com",
 		URL:       link,
 		ExpiresAt: time.Date(2026, 7, 28, 18, 30, 0, 0, time.Local),
+		Lang:      "fr",
 	})
 	if err != nil {
 		t.Fatalf("compose: %v", err)
@@ -43,8 +46,9 @@ func TestComposeProduitLesDeuxRepresentations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("décodage de l'objet: %v", err)
 	}
-	if subj != DefaultSubject {
-		t.Errorf("objet = %q, attendu %q", subj, DefaultSubject)
+	const wantSubject = "Votre lien de connexion à edecán"
+	if subj != wantSubject {
+		t.Errorf("objet = %q, attendu %q", subj, wantSubject)
 	}
 
 	mediaType, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
@@ -80,7 +84,7 @@ func TestComposeProduitLesDeuxRepresentations(t *testing.T) {
 		if !strings.Contains(body, link) {
 			t.Errorf("partie %s: lien absent", types[i])
 		}
-		if !strings.Contains(body, "28/07/2026 à 18:30") {
+		if !strings.Contains(body, "28/07/2026 18:30") {
 			t.Errorf("partie %s: échéance absente ou mal formatée", types[i])
 		}
 		if !strings.Contains(body, "edecán") {
@@ -111,7 +115,7 @@ func TestTLSConfigSuitLaConfiguration(t *testing.T) {
 // survit à l'encodage d'en-tête, accents compris.
 func TestSubjectPersonnalise(t *testing.T) {
 	const want = "Accès au support Cadoles — votre lien"
-	m := NewSMTPMailer(Config{Host: "smtp.exemple.com", From: "support@exemple.com", Subject: want})
+	m := NewSMTPMailer(Config{Host: "smtp.exemple.com", From: "support@exemple.com", Subject: i18n.Static(want)})
 
 	raw, err := m.compose(port.MagicLinkMail{
 		To:        "membre@exemple.com",

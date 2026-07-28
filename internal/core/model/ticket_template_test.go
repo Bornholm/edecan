@@ -1,15 +1,16 @@
 package model
 
 import (
+	"edecan/internal/i18n"
 	"reflect"
 	"testing"
 )
 
 func TestTicketPolicyCandidateTemplates(t *testing.T) {
-	bug := TicketTemplate{Name: "bug", Body: "## Contexte"}
-	evolution := TicketTemplate{Name: "evolution", Body: "## Besoin"}
-	premium := TicketTemplate{Name: "premium", Body: "## Demande"}
-	bugPersona := TicketTemplate{Name: "bug", Body: "## Version persona"}
+	bug := TicketTemplate{Name: "bug", Body: i18n.Static("## Contexte")}
+	evolution := TicketTemplate{Name: "evolution", Body: i18n.Static("## Besoin")}
+	premium := TicketTemplate{Name: "premium", Body: i18n.Static("## Demande")}
+	bugPersona := TicketTemplate{Name: "bug", Body: i18n.Static("## Version persona")}
 
 	cases := []struct {
 		name    string

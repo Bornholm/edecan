@@ -19,24 +19,12 @@ import (
 	"edecan/internal/core/service"
 	"edecan/internal/http/handler"
 	"edecan/internal/http/static"
+	"edecan/internal/http/view/layout"
+	"edecan/internal/i18n"
 	"edecan/internal/infra/mail"
 	gormrepo "edecan/internal/infra/persistence/gorm"
 	"edecan/internal/registry"
 )
-
-// magicLinkLabel est le libellé du bouton d'envoi du lien de connexion, avec
-// son défaut. Vide quand la fonctionnalité est désactivée — c'est ce qui
-// masque le formulaire sur la page de connexion (cf. page.LoginProps).
-func magicLinkLabel(cfg config.MagicLinkConfig) string {
-	switch {
-	case !cfg.Enabled:
-		return ""
-	case cfg.Label != "":
-		return cfg.Label
-	default:
-		return "Recevoir un lien de connexion"
-	}
-}
 
 func main() {
 	configPath := flag.String("config", "config.yaml", "chemin du fichier de configuration YAML")
@@ -61,6 +49,10 @@ func main() {
 		logger.Error("chargement de la configuration", "error", err)
 		os.Exit(1)
 	}
+
+	// Enseigne appliquée avant tout rendu : les vues la lisent directement
+	// (cf. layout.BrandTitle).
+	layout.SetBrandTitle(cfg.Branding.Title)
 
 	db, err := gormrepo.Open(cfg.Server.SQLitePath)
 	if err != nil {
@@ -115,6 +107,7 @@ func main() {
 			From:               cfg.MagicLink.From,
 			FromName:           cfg.MagicLink.FromName,
 			Subject:            cfg.MagicLink.Subject,
+			Brand:              layout.BrandTitle,
 		})
 		// Un lien n'est émis que pour une adresse déjà membre d'un projet —
 		// l'appartenance est résolue par le registre, à partir de la config.
@@ -151,7 +144,7 @@ func main() {
 		RelevanceService:        relevanceService,
 		ShareService:            shareService,
 		MagicLinkService:        magicLinkService,
-		MagicLinkLabel:          magicLinkLabel(cfg.MagicLink),
+		MagicLinkLabel:          cfg.MagicLink.Label,
 		BaseURL:                 cfg.Server.BaseURL,
 		Logger:                  logger,
 		TicketCardsCache:        handler.NewTicketCardsCache(),
@@ -203,8 +196,12 @@ func main() {
 
 	mux.Handle("/", auth.RequireAuth(sessionStore)(protected))
 
+	// La négociation de langue enveloppe tout le routeur : chaque rendu templ
+	// lit son localisateur dans le contexte de la requête (cf. internal/i18n).
+	root := i18n.Middleware(mux)
+
 	logger.Info("démarrage du serveur", "addr", cfg.Server.Addr)
-	if err := http.ListenAndServe(cfg.Server.Addr, mux); err != nil {
+	if err := http.ListenAndServe(cfg.Server.Addr, root); err != nil {
 		logger.Error("serveur HTTP", "error", err)
 		os.Exit(1)
 	}

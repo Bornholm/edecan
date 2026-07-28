@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"edecan/internal/http/view/markdown"
+	"edecan/internal/i18n"
 )
 
 // ChatMessageProps configure ChatMessage
@@ -79,7 +80,7 @@ templ ChatMessage(props ChatMessageProps) {
 					{ initials(props.AuthorName) }
 				</div>
 			} else {
-				<div class="edc-message__avatar edc-message__avatar--ai">IA</div>
+				<div class="edc-message__avatar edc-message__avatar--ai">{ i18n.T(ctx, "chat.ai_initials") }</div>
 			}
 			<div class="edc-message__col">
 				if len(props.Tools) > 0 {
@@ -99,7 +100,7 @@ templ ChatMessage(props ChatMessageProps) {
 								<path d="M9.5 2a4.5 4.5 0 00-4.5 4.5c0 1 .3 1.9.9 2.7A4.5 4.5 0 004 12.5a4.5 4.5 0 004.5 4.5c.2 0 .3 0 .5-.03V21a1 1 0 002 0V3a1 1 0 00-1-1z"></path>
 								<path d="M14.5 2A4.5 4.5 0 0119 6.5c0 1-.3 1.9-.9 2.7a4.5 4.5 0 011.9 3.3 4.5 4.5 0 01-4.5 4.5"></path>
 							</svg>
-							<span>Raisonnement</span>
+							<span>{ i18n.T(ctx, "chat.reasoning") }</span>
 						</summary>
 						<div class="edc-reasoning__body edc-prose">
 							@templ.Raw(messageBodyHTML(props.Reasoning))
@@ -113,7 +114,7 @@ templ ChatMessage(props ChatMessageProps) {
 							// Aucun token encore reçu : indicateur « trois points »
 							// signalant que l'agent réfléchit, remplacé par le curseur
 							// de frappe dès le premier fragment de contenu.
-							<span class="edc-typing" role="status" aria-label="L'agent rédige une réponse">
+							<span class="edc-typing" role="status" aria-label={ i18n.T(ctx, "chat.typing_aria") }>
 								<span class="edc-typing__dot"></span>
 								<span class="edc-typing__dot"></span>
 								<span class="edc-typing__dot"></span>
@@ -133,12 +134,12 @@ templ ChatMessage(props ChatMessageProps) {
 					// tpl.content.textContent (cf. module copy).
 					<template class="edc-message__source">{ props.Content }</template>
 					<div class="edc-message__actions">
-						<button type="button" class="edc-message__action" data-edc-copy="" aria-label="Copier le message">
+						<button type="button" class="edc-message__action" data-edc-copy="" aria-label={ i18n.T(ctx, "chat.copy_message") }>
 							<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 								<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
 								<path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"></path>
 							</svg>
-							<span class="edc-message__action-text" aria-live="polite">Copier</span>
+							<span class="edc-message__action-text" aria-live="polite">{ i18n.T(ctx, "common.copy") }</span>
 						</button>
 					</div>
 				}

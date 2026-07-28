@@ -17,6 +17,7 @@ import (
 	"edecan/internal/core/service"
 	"edecan/internal/http/view/component"
 	"edecan/internal/http/view/page"
+	"edecan/internal/i18n"
 )
 
 // maxAttachmentUploadSize borne la taille d'une pièce jointe téléversée — le
@@ -54,15 +55,17 @@ func NewTicketCardsCache() *expirable.LRU[ticketCardsCacheKey, []component.Ticke
 
 // userRoleLabel forme le libellé affiché en pied de rail (cf. maquette :
 // "User · Infra").
-func userRoleLabel(role model.Role, projectName string) string {
-	label := "User"
-	if role == model.RoleSupport {
-		label = "Support"
-	}
+func userRoleLabel(ctx context.Context, role model.Role, projectName string) string {
 	if projectName == "" {
-		return label
+		if role == model.RoleSupport {
+			return i18n.T(ctx, "role.support")
+		}
+		return i18n.T(ctx, "role.user")
 	}
-	return label + " · " + projectName
+	if role == model.RoleSupport {
+		return i18n.T(ctx, "role.support_label", "Project", projectName)
+	}
+	return i18n.T(ctx, "role.user_label", "Project", projectName)
 }
 
 // ticketCards construit les cartes de ticket affichées dans le rail latéral
@@ -117,7 +120,7 @@ func (h *Handlers) fetchTicketCards(ctx context.Context, slug string, project mo
 			Project:     project.Name,
 			Href:        fmt.Sprintf("/projects/%s/tickets/%s", slug, m.Ref),
 			FromSession: m.SessionID != nil,
-			CreatedAt:   m.CreatedAt.Format("02/01/2006 15:04"),
+			CreatedAt:   formatDateTime(ctx, m.CreatedAt),
 		}
 
 		ticket, err := h.TicketService.Get(ctx, project.ID, user, role, m.Ref)
@@ -207,7 +210,7 @@ func (h *Handlers) TicketsList(w http.ResponseWriter, r *http.Request) {
 		ProjectSlug:       slug,
 		ProjectName:       project.Name,
 		UserDisplayName:   user.DisplayName,
-		UserRoleLabel:     userRoleLabel(role, project.Name),
+		UserRoleLabel:     userRoleLabel(ctx, role, project.Name),
 		Projects:          h.projectOptions(user),
 		Cards:             cards,
 		ActiveTicketCount: countActiveTickets(cards),
@@ -224,8 +227,9 @@ func (h *Handlers) TicketsList(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) NewTicketFormHandler(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
 	user := currentUser(r)
+	ctx := r.Context()
 
-	project, _, err := h.ticketProjectAndRole(r.Context(), slug, user)
+	project, _, err := h.ticketProjectAndRole(ctx, slug, user)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
@@ -234,12 +238,12 @@ func (h *Handlers) NewTicketFormHandler(w http.ResponseWriter, r *http.Request) 
 	candidates := h.TicketService.CandidateTemplates(project.ID, user)
 	props := page.NewTicketFormProps{
 		ProjectSlug: slug,
-		Templates:   templateOptions(candidates),
+		Templates:   templateOptions(ctx, candidates),
 		Template:    r.URL.Query().Get("template"),
 		Title:       r.URL.Query().Get("title"),
 	}
 	if tmpl := model.TemplateByName(candidates, props.Template); tmpl != nil {
-		props.Body = tmpl.Body
+		props.Body = tmpl.Body.Resolve(ctx)
 	} else {
 		props.Template = ""
 	}
@@ -254,10 +258,10 @@ func (h *Handlers) NewTicketFormHandler(w http.ResponseWriter, r *http.Request) 
 // templateOptions projette les modèles de tickets sur les entrées du
 // sélecteur (identifiant + libellé d'affichage) — le squelette est résolu
 // côté serveur au changement de sélection (cf. NewTicketFormHandler).
-func templateOptions(templates []model.TicketTemplate) []page.TicketTemplateOption {
+func templateOptions(ctx context.Context, templates []model.TicketTemplate) []page.TicketTemplateOption {
 	options := make([]page.TicketTemplateOption, 0, len(templates))
 	for _, t := range templates {
-		options = append(options, page.TicketTemplateOption{Name: t.Name, Label: t.Label})
+		options = append(options, page.TicketTemplateOption{Name: t.Name, Label: t.Label.Resolve(ctx)})
 	}
 	return options
 }
@@ -287,7 +291,7 @@ func (h *Handlers) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		return page.NewTicketFormProps{
 			ProjectSlug:  slug,
 			ErrorMessage: errorMessage,
-			Templates:    templateOptions(h.TicketService.CandidateTemplates(project.ID, user)),
+			Templates:    templateOptions(ctx, h.TicketService.CandidateTemplates(project.ID, user)),
 			Template:     r.FormValue("template"),
 			Title:        r.FormValue("title"),
 			Body:         r.FormValue("body"),
@@ -296,7 +300,7 @@ func (h *Handlers) CreateTicket(w http.ResponseWriter, r *http.Request) {
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentUploadSize)
 	if err := r.ParseMultipartForm(maxAttachmentUploadSize); err != nil {
-		render(w, r, page.NewTicketFormFragment(formProps("Fichier trop volumineux ou requête invalide.")))
+		render(w, r, page.NewTicketFormFragment(formProps(i18n.T(ctx, "tickets.upload_too_large"))))
 		return
 	}
 
@@ -307,14 +311,14 @@ func (h *Handlers) CreateTicket(w http.ResponseWriter, r *http.Request) {
 	// (cf. TicketService.CreateDirect).
 	templateName := strings.TrimSpace(r.FormValue("template"))
 	if title == "" || body == "" {
-		render(w, r, page.NewTicketFormFragment(formProps("Le titre et la description sont requis.")))
+		render(w, r, page.NewTicketFormFragment(formProps(i18n.T(ctx, "tickets.title_body_required"))))
 		return
 	}
 
 	ticket, _, err := h.TicketService.CreateDirect(ctx, project.ID, user, title, body, nil, templateName)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "création directe de ticket", "error", err)
-		render(w, r, page.NewTicketFormFragment(formProps("Création du ticket impossible, veuillez réessayer.")))
+		render(w, r, page.NewTicketFormFragment(formProps(i18n.T(ctx, "tickets.create_failed"))))
 		return
 	}
 
@@ -335,8 +339,10 @@ func (h *Handlers) CreateTicket(w http.ResponseWriter, r *http.Request) {
 			h.Logger.ErrorContext(ctx, "téléversement de la pièce jointe", "ref", ticket.Ref, "error", err)
 			continue
 		}
-		links = append(links, fmt.Sprintf("Pièce jointe : [%s](/projects/%s/tickets/%s/attachments/%s) (%s)",
-			attachment.Name, slug, ticket.Ref, attachment.ID, formatFileSize(attachment.Size)))
+		links = append(links, i18n.T(ctx, "tickets.attachment_link",
+			"Name", attachment.Name,
+			"Href", fmt.Sprintf("/projects/%s/tickets/%s/attachments/%s", slug, ticket.Ref, attachment.ID),
+			"Size", formatFileSize(attachment.Size)))
 	}
 	if len(links) > 0 {
 		if err := h.TicketService.AppendAttachmentLinks(ctx, project.ID, user, role, ticket.Ref, links); err != nil {
@@ -409,7 +415,7 @@ func (h *Handlers) TicketDetailHandler(w http.ResponseWriter, r *http.Request) {
 		entry := page.CommentEntry{
 			Author:      c.AuthorDisplayName,
 			Body:        c.Body,
-			CreatedAt:   c.CreatedAt.Format("02/01/2006 15:04"),
+			CreatedAt:   formatDateTime(ctx, c.CreatedAt),
 			Attachments: attachmentEntries(slug, ref, c.Attachments),
 		}
 		if ok {
@@ -430,7 +436,7 @@ func (h *Handlers) TicketDetailHandler(w http.ResponseWriter, r *http.Request) {
 		ProjectSlug:        slug,
 		ProjectName:        project.Name,
 		UserDisplayName:    user.DisplayName,
-		UserRoleLabel:      userRoleLabel(role, project.Name),
+		UserRoleLabel:      userRoleLabel(ctx, role, project.Name),
 		Projects:           h.projectOptions(user),
 		Ref:                string(ref),
 		Title:              ticket.Title,
@@ -438,7 +444,7 @@ func (h *Handlers) TicketDetailHandler(w http.ResponseWriter, r *http.Request) {
 		Status:             ticket.Status,
 		Comments:           comments,
 		RequesterName:      requesterName,
-		RequesterCreatedAt: ticket.CreatedAt.Format("02/01/2006 15:04"),
+		RequesterCreatedAt: formatDateTime(ctx, ticket.CreatedAt),
 		FromSession:        mapping != nil && mapping.SessionID != nil,
 		Attachments:        attachments,
 		Cards:              cards,
@@ -467,7 +473,7 @@ func (h *Handlers) renderTicketNotFound(w http.ResponseWriter, r *http.Request, 
 		ProjectSlug:       slug,
 		ProjectName:       project.Name,
 		UserDisplayName:   user.DisplayName,
-		UserRoleLabel:     userRoleLabel(role, project.Name),
+		UserRoleLabel:     userRoleLabel(ctx, role, project.Name),
 		Projects:          h.projectOptions(user),
 		Ref:               string(ref),
 		Cards:             cards,
@@ -520,13 +526,13 @@ func (h *Handlers) AddCommentHandler(w http.ResponseWriter, r *http.Request) {
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentUploadSize)
 	if err := r.ParseMultipartForm(maxAttachmentUploadSize); err != nil {
-		http.Error(w, "fichier trop volumineux ou requête invalide", http.StatusBadRequest)
+		http.Error(w, i18n.T(ctx, "ticket.comment_upload_too_large"), http.StatusBadRequest)
 		return
 	}
 
 	body := strings.TrimSpace(r.FormValue("body"))
 	if body == "" {
-		http.Error(w, "le commentaire ne peut pas être vide", http.StatusBadRequest)
+		http.Error(w, i18n.T(ctx, "ticket.empty_comment"), http.StatusBadRequest)
 		return
 	}
 
@@ -576,7 +582,7 @@ func (h *Handlers) DownloadAttachmentHandler(w http.ResponseWriter, r *http.Requ
 	content, filename, err := h.TicketService.DownloadAttachment(ctx, project.ID, user, role, ref, attachmentID)
 	if err != nil {
 		if errors.Is(err, port.ErrTicketNotFound) {
-			http.Error(w, "pièce jointe introuvable dans le backend", http.StatusNotFound)
+			http.Error(w, i18n.T(ctx, "ticket.attachment_not_found"), http.StatusNotFound)
 			return
 		}
 		writeServiceError(w, r, err)
@@ -612,7 +618,7 @@ func (h *Handlers) SetStatusHandler(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.TicketService.SetStatus(ctx, project.ID, user, role, ref, status); err != nil {
 		if errors.Is(err, service.ErrForbidden) {
-			http.Error(w, "accès refusé", http.StatusForbidden)
+			http.Error(w, i18n.T(ctx, "common.forbidden"), http.StatusForbidden)
 			return
 		}
 		writeServiceError(w, r, err)

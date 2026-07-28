@@ -2,6 +2,8 @@
 // chargement (cf. SPEC.md §Configuration).
 package config
 
+import "edecan/internal/i18n"
+
 // Role est le rôle attribué à un utilisateur au sein d'un projet.
 type Role string
 
@@ -13,6 +15,7 @@ const (
 // Config est la racine du fichier de configuration YAML.
 type Config struct {
 	Server           ServerConfig            `yaml:"server"`
+	Branding         BrandingConfig          `yaml:"branding"`
 	IdPs             []IdPConfig             `yaml:"idps"`
 	MagicLink        MagicLinkConfig         `yaml:"magic_link"`
 	Agents           []AgentConfig           `yaml:"agents"`
@@ -28,17 +31,20 @@ type Config struct {
 // (TicketBackendConfig.TicketTemplates) ou une persona
 // (PersonaConfig.TicketTemplates). Body est un squelette Markdown : lors du
 // handover, l'agent choisit parmi les modèles proposés celui qui correspond
-// le mieux à la conversation et structure le brouillon selon son Body. Label
+// le mieux à la conversation et structure le brouillon selon son Body — qui
+// se décline par langue, pour que le ticket rédigé soit structuré dans celle
+// du demandeur. Label
 // est optionnel : c'est le libellé présenté aux utilisateurs (sélecteur de
 // modèle de la création directe) à la place de l'identifiant technique Name —
-// Name est utilisé s'il est omis. Tags est optionnel : ces étiquettes sont
+// Name est utilisé s'il est omis. Il se décline par langue
+// (cf. i18n.Localized). Tags est optionnel : ces étiquettes sont
 // apposées côté backend sur tout ticket créé avec ce modèle, en plus de
 // celles du backend (TicketBackendConfig.Tags).
 type TicketTemplateConfig struct {
-	Name  string   `yaml:"name"`
-	Label string   `yaml:"label"`
-	Body  string   `yaml:"body"`
-	Tags  []string `yaml:"tags"`
+	Name  string         `yaml:"name"`
+	Label i18n.Localized `yaml:"label"`
+	Body  i18n.Localized `yaml:"body"`
+	Tags  []string       `yaml:"tags"`
 }
 
 // PersonaConfig décrit une catégorie d'utilisateur connecté, identifiée par une
@@ -67,6 +73,15 @@ type PersonaConfig struct {
 	TicketTemplates []string          `yaml:"ticket_templates"`
 }
 
+// BrandingConfig personnalise l'enseigne affichée dans l'interface. Title
+// remplace « edecán » sur la page de connexion, dans le rail et dans le titre
+// des pages (défaut : layout.DefaultBrandTitle). L'attribution « Propulsé par
+// edecán », avec la version et le lien vers le dépôt, reste affichée en pied
+// de la page de connexion.
+type BrandingConfig struct {
+	Title string `yaml:"title"`
+}
+
 // ServerConfig regroupe les paramètres d'écoute HTTP et de session.
 type ServerConfig struct {
 	Addr          string `yaml:"addr"`
@@ -91,13 +106,14 @@ type ServerConfig struct {
 type IdPConfig struct {
 	Name string `yaml:"name"`
 	// Label est le libellé affiché sur le bouton de la page de connexion
-	// (ex. "GitHub", "SSO interne"). Si vide, Name est utilisé.
-	Label        string `yaml:"label"`
-	Type         string `yaml:"type"` // oidc (défaut) | oauth2
-	Issuer       string `yaml:"issuer"`
-	ClientID     string `yaml:"client_id"`
-	ClientSecret string `yaml:"client_secret"`
-	RedirectURL  string `yaml:"redirect_url"`
+	// (ex. "GitHub", "SSO interne"), déclinable par langue
+	// (cf. i18n.Localized). Si vide, Name est utilisé.
+	Label        i18n.Localized `yaml:"label"`
+	Type         string         `yaml:"type"` // oidc (défaut) | oauth2
+	Issuer       string         `yaml:"issuer"`
+	ClientID     string         `yaml:"client_id"`
+	ClientSecret string         `yaml:"client_secret"`
+	RedirectURL  string         `yaml:"redirect_url"`
 }
 
 // MagicLinkConfig active et paramètre l'authentification par lien à usage
@@ -106,19 +122,22 @@ type IdPConfig struct {
 // d'appartenance d'au moins un projet (cf. ProjectConfig.Membership) — aucune
 // inscription n'est possible par ce biais.
 //
-// Label est le libellé du bouton d'envoi sur la page de connexion (défaut :
-// « Recevoir un lien de connexion »). TTLSeconds est la durée de validité du
-// lien (défaut DefaultMagicLinkTTLSeconds).
+// Label est le libellé du bouton d'envoi sur la page de connexion, déclinable
+// par langue (cf. i18n.Localized) ; omis, le libellé traduit fourni par
+// edecán s'applique. TTLSeconds est la durée de validité du lien (défaut
+// DefaultMagicLinkTTLSeconds).
 type MagicLinkConfig struct {
-	Enabled    bool   `yaml:"enabled"`
-	Label      string `yaml:"label"`
-	TTLSeconds int    `yaml:"ttl_seconds"`
-	// From est l'adresse d'expédition, FromName le nom affiché (optionnel).
-	From     string `yaml:"from"`
-	FromName string `yaml:"from_name"`
-	// Subject est l'objet du courriel (optionnel — cf. mail.DefaultSubject).
-	Subject string     `yaml:"subject"`
-	SMTP    SMTPConfig `yaml:"smtp"`
+	Enabled    bool           `yaml:"enabled"`
+	Label      i18n.Localized `yaml:"label"`
+	TTLSeconds int            `yaml:"ttl_seconds"`
+	// From est l'adresse d'expédition, FromName le nom affiché (optionnel,
+	// déclinable par langue).
+	From     string         `yaml:"from"`
+	FromName i18n.Localized `yaml:"from_name"`
+	// Subject est l'objet du courriel, déclinable par langue (optionnel :
+	// omis, l'objet traduit fourni par edecán s'applique).
+	Subject i18n.Localized `yaml:"subject"`
+	SMTP    SMTPConfig     `yaml:"smtp"`
 }
 
 // SMTPConfig décrit le serveur de courriel sortant. Username/Password

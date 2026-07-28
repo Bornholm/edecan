@@ -13,6 +13,7 @@ import (
 	"edecan/internal/config"
 	"edecan/internal/core/model"
 	"edecan/internal/core/port"
+	"edecan/internal/i18n"
 	"edecan/internal/infra/attachment"
 	"edecan/internal/infra/llm"
 	"edecan/internal/infra/ticket/gitea"
@@ -54,8 +55,8 @@ func Build(ctx context.Context, cfg *config.Config) (*Registry, error) {
 	templates := make(map[string]model.TicketTemplate, len(cfg.TicketTemplates))
 	for _, t := range cfg.TicketTemplates {
 		label := t.Label
-		if label == "" {
-			label = t.Name
+		if label.Empty() {
+			label = i18n.Static(t.Name)
 		}
 		templates[t.Name] = model.TicketTemplate{Name: t.Name, Label: label, Body: t.Body, Tags: t.Tags}
 	}

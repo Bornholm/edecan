@@ -15,6 +15,7 @@ import (
 	"edecan/internal/core/service"
 	"edecan/internal/http/view/component"
 	"edecan/internal/http/view/page"
+	"edecan/internal/i18n"
 )
 
 func parseSessionID(s string) (model.SessionID, error) {
@@ -41,7 +42,7 @@ func buildSessionEntries(sessions []*model.Session, activeID string) []page.Sess
 // buildMessageProps projette l'historique en bulles de conversation. Les tours
 // d'outils sont écartés : ils sont persistés pour la mémoire de l'agent, pas
 // pour être lus (un message d'appels n'a d'ailleurs aucun contenu à afficher).
-func buildMessageProps(messages []*model.Message, authorName string) []component.ChatMessageProps {
+func buildMessageProps(ctx context.Context, messages []*model.Message, authorName string) []component.ChatMessageProps {
 	props := make([]component.ChatMessageProps, 0, len(messages))
 	for _, m := range messages {
 		if m.IsToolTurn() {
@@ -51,7 +52,7 @@ func buildMessageProps(messages []*model.Message, authorName string) []component
 			Role:       string(m.Role),
 			Content:    m.Content,
 			Reasoning:  m.Reasoning,
-			Timestamp:  m.CreatedAt.Format("15:04"),
+			Timestamp:  formatTime(ctx, m.CreatedAt),
 			AuthorName: authorName,
 		})
 	}
@@ -92,7 +93,7 @@ func (h *Handlers) ChatHome(w http.ResponseWriter, r *http.Request) {
 		ProjectSlug:       slug,
 		ProjectName:       project.Name,
 		UserDisplayName:   user.DisplayName,
-		UserRoleLabel:     userRoleLabel(role, project.Name),
+		UserRoleLabel:     userRoleLabel(ctx, role, project.Name),
 		Projects:          h.projectOptions(user),
 		Sessions:          buildSessionEntries(sessions, ""),
 		HasTickets:        project.HasTicketBackend(),
@@ -139,7 +140,7 @@ func (h *Handlers) DeleteSession(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.ChatService.DeleteSession(ctx, sessionID, user.ID); err != nil {
 		if errors.Is(err, service.ErrSessionHasTicket) {
-			http.Error(w, "cette session a donné lieu à un ticket et ne peut pas être supprimée", http.StatusConflict)
+			http.Error(w, i18n.T(ctx, "chat.session_has_ticket"), http.StatusConflict)
 			return
 		}
 		writeServiceError(w, r, err)
@@ -217,13 +218,13 @@ func (h *Handlers) SessionView(w http.ResponseWriter, r *http.Request) {
 		ProjectSlug:       slug,
 		ProjectName:       project.Name,
 		UserDisplayName:   user.DisplayName,
-		UserRoleLabel:     userRoleLabel(role, project.Name),
+		UserRoleLabel:     userRoleLabel(ctx, role, project.Name),
 		Projects:          h.projectOptions(user),
 		Sessions:          entries,
 		HasTickets:        project.HasTicketBackend(),
 		ActiveTicketCount: activeTicketCount,
 		CurrentSession:    &current,
-		Messages:          buildMessageProps(messages, user.DisplayName),
+		Messages:          buildMessageProps(ctx, messages, user.DisplayName),
 		AlreadyFlagged:    flagged,
 	}))
 }
@@ -245,7 +246,7 @@ func (h *Handlers) PostMessage(w http.ResponseWriter, r *http.Request) {
 
 	content := strings.TrimSpace(r.FormValue("content"))
 	if content == "" {
-		http.Error(w, "le message ne peut pas être vide", http.StatusBadRequest)
+		http.Error(w, i18n.T(ctx, "chat.empty_message"), http.StatusBadRequest)
 		return
 	}
 
@@ -259,7 +260,7 @@ func (h *Handlers) PostMessage(w http.ResponseWriter, r *http.Request) {
 	userProps := component.ChatMessageProps{
 		Role:       "user",
 		Content:    msg.Content,
-		Timestamp:  msg.CreatedAt.Format("15:04"),
+		Timestamp:  formatTime(ctx, msg.CreatedAt),
 		AuthorName: user.DisplayName,
 	}
 	if err := component.ChatMessage(userProps).Render(ctx, w); err != nil {
@@ -322,24 +323,24 @@ func writeStreamError(w http.ResponseWriter, flusher http.Flusher, r *http.Reque
 // friendlyStreamError traduit une erreur interne de génération en message
 // français actionnable, sans détail technique (l'erreur brute est logguée à
 // part par l'appelant). PLAN §1.4.
-func friendlyStreamError(err error) string {
+func friendlyStreamError(ctx context.Context, err error) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return "L'agent met trop de temps à répondre. Veuillez réessayer."
+		return i18n.T(ctx, "stream.error_timeout")
 	case errors.Is(err, context.Canceled):
-		return "La génération a été interrompue. Veuillez réessayer."
+		return i18n.T(ctx, "stream.error_canceled")
 	default:
-		return "Le service d'IA est momentanément indisponible. Veuillez réessayer."
+		return i18n.T(ctx, "stream.error_unavailable")
 	}
 }
 
 // statusLabel dérive le libellé de la zone de statut d'un changement d'étape.
-func statusLabel(stage port.ChatStage) string {
+func statusLabel(ctx context.Context, stage port.ChatStage) string {
 	switch stage {
 	case port.StageThinking:
-		return "L'agent réfléchit…"
+		return i18n.T(ctx, "stream.status_thinking")
 	case port.StageGenerating:
-		return "Rédige la réponse…"
+		return i18n.T(ctx, "stream.status_generating")
 	default:
 		return ""
 	}
@@ -372,7 +373,7 @@ func (h *Handlers) StreamReply(w http.ResponseWriter, r *http.Request) {
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		http.Error(w, "streaming non supporté", http.StatusInternalServerError)
+		http.Error(w, i18n.T(reqCtx, "chat.streaming_unsupported"), http.StatusInternalServerError)
 		return
 	}
 
@@ -389,7 +390,7 @@ func (h *Handlers) StreamReply(w http.ResponseWriter, r *http.Request) {
 	chunks, err := h.ChatService.StreamAssistantReply(ctx, sessionID, user)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "démarrage du streaming LLM", "error", err)
-		writeStreamError(w, flusher, r, slug, sessionIDStr, friendlyStreamError(err))
+		writeStreamError(w, flusher, r, slug, sessionIDStr, friendlyStreamError(ctx, err))
 		writeSSE(w, flusher, "done", "erreur")
 		return
 	}
@@ -425,7 +426,7 @@ loop:
 				break loop
 			case chunk.Stage != "":
 				if !statusCleared {
-					writeStreamStatus(w, flusher, r, statusLabel(chunk.Stage), false)
+					writeStreamStatus(w, flusher, r, statusLabel(ctx, chunk.Stage), false)
 				}
 			case chunk.Reasoning != "":
 				// Raisonnement (« thinking ») : accumulé et ré-affiché dans la
@@ -433,7 +434,7 @@ loop:
 				reasoning.WriteString(chunk.Reasoning)
 				writeAssistantFragment(w, flusher, r, content.String(), reasoning.String(), tools, true)
 			case chunk.Tool != nil:
-				h.handleToolChunk(w, flusher, r, chunk.Tool, &content, &reasoning, &tools)
+				h.handleToolChunk(ctx, w, flusher, r, chunk.Tool, &content, &reasoning, &tools)
 			case len(chunk.ToolTurn) > 0:
 				toolTurns = append(toolTurns, chunk.ToolTurn...)
 			default:
@@ -462,7 +463,7 @@ loop:
 	if fatalErr != nil {
 		h.Logger.ErrorContext(ctx, "streaming LLM interrompu", "error", fatalErr)
 		writeStreamStatus(w, flusher, r, "", false)
-		writeStreamError(w, flusher, r, slug, sessionIDStr, friendlyStreamError(fatalErr))
+		writeStreamError(w, flusher, r, slug, sessionIDStr, friendlyStreamError(ctx, fatalErr))
 		writeSSE(w, flusher, "done", "erreur")
 		return
 	}
@@ -471,7 +472,7 @@ loop:
 	if content.Len() == 0 {
 		// Fin propre mais aucune réponse produite : on n'a rien à persister,
 		// mieux vaut proposer un retry qu'une bulle vide.
-		writeStreamError(w, flusher, r, slug, sessionIDStr, "L'agent n'a produit aucune réponse. Veuillez réessayer.")
+		writeStreamError(w, flusher, r, slug, sessionIDStr, i18n.T(ctx, "stream.error_empty"))
 		writeSSE(w, flusher, "done", "erreur")
 		return
 	}
@@ -488,17 +489,17 @@ loop:
 
 // handleToolChunk traduit un événement de cycle de vie d'outil en retour
 // visuel : pastille d'outil au-dessus de la bulle (début) et libellé de statut.
-func (h *Handlers) handleToolChunk(w http.ResponseWriter, flusher http.Flusher, r *http.Request, tool *port.ToolActivity, content, reasoning *strings.Builder, tools *[]string) {
+func (h *Handlers) handleToolChunk(ctx context.Context, w http.ResponseWriter, flusher http.Flusher, r *http.Request, tool *port.ToolActivity, content, reasoning *strings.Builder, tools *[]string) {
 	switch tool.Phase {
 	case port.ToolPhaseStart:
 		*tools = append(*tools, tool.Name)
 		writeAssistantFragment(w, flusher, r, content.String(), reasoning.String(), *tools, true)
-		writeStreamStatus(w, flusher, r, fmt.Sprintf("Utilise l'outil « %s »…", tool.Name), true)
+		writeStreamStatus(w, flusher, r, i18n.T(ctx, "stream.status_tool", "Tool", tool.Name), true)
 	case port.ToolPhaseEnd:
 		if tool.Err != nil {
-			writeStreamStatus(w, flusher, r, fmt.Sprintf("L'outil « %s » est indisponible, l'agent poursuit…", tool.Name), false)
+			writeStreamStatus(w, flusher, r, i18n.T(ctx, "stream.status_tool_failed", "Tool", tool.Name), false)
 		} else {
-			writeStreamStatus(w, flusher, r, "Analyse des résultats…", false)
+			writeStreamStatus(w, flusher, r, i18n.T(ctx, "stream.status_analyzing"), false)
 		}
 	}
 }
@@ -586,7 +587,7 @@ func (h *Handlers) HandoverDraftHandler(w http.ResponseWriter, r *http.Request) 
 	errMsg := ""
 	if err != nil {
 		if errors.Is(err, service.ErrForbidden) {
-			http.Error(w, "accès refusé", http.StatusForbidden)
+			http.Error(w, i18n.T(ctx, "common.forbidden"), http.StatusForbidden)
 			return
 		}
 		if errors.Is(err, service.ErrNotFound) {
@@ -596,7 +597,7 @@ func (h *Handlers) HandoverDraftHandler(w http.ResponseWriter, r *http.Request) 
 		// Échec de génération du brouillon : brouillon vide éditable + message
 		// non bloquant (SPEC §Edge Cases).
 		h.Logger.ErrorContext(ctx, "génération du brouillon de ticket", "error", err)
-		errMsg = "Génération automatique impossible — vous pouvez rédiger le brouillon manuellement."
+		errMsg = i18n.T(ctx, "handover.draft_failed")
 	}
 
 	render(w, r, page.HandoverDraftFragment(slug, sessionIDStr, title, body, templateName, errMsg))
@@ -638,7 +639,7 @@ func (h *Handlers) HandoverSubmit(w http.ResponseWriter, r *http.Request) {
 	ticket, err := h.HandoverService.Submit(ctx, sessionID, user, title, body, templateName)
 	if err != nil {
 		if errors.Is(err, service.ErrForbidden) {
-			http.Error(w, "accès refusé", http.StatusForbidden)
+			http.Error(w, i18n.T(ctx, "common.forbidden"), http.StatusForbidden)
 			return
 		}
 		if errors.Is(err, service.ErrNotFound) {
@@ -646,7 +647,7 @@ func (h *Handlers) HandoverSubmit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.Logger.ErrorContext(ctx, "création du ticket (handover)", "error", err)
-		render(w, r, page.HandoverDraftFragment(slug, sessionIDStr, title, body, templateName, "Création du ticket impossible, veuillez réessayer."))
+		render(w, r, page.HandoverDraftFragment(slug, sessionIDStr, title, body, templateName, i18n.T(ctx, "handover.create_failed")))
 		return
 	}
 

@@ -3,6 +3,7 @@ package page
 import (
 	"edecan/internal/http/view/component"
 	"edecan/internal/http/view/layout"
+	"edecan/internal/i18n"
 )
 
 // TicketNotFoundProps configure TicketNotFound.
@@ -26,7 +27,7 @@ type TicketNotFoundProps struct {
 // et on propose de purger la référence locale devenue inutile.
 templ TicketNotFound(props TicketNotFoundProps) {
 	@layout.Shell(layout.ShellProps{
-		Title:             "Ticket #" + props.Ref + " introuvable",
+		Title:             i18n.T(ctx, "ticket.not_found_title", "Ref", props.Ref),
 		UserDisplayName:   props.UserDisplayName,
 		UserRoleLabel:     props.UserRoleLabel,
 		ProjectName:       props.ProjectName,
@@ -44,20 +45,16 @@ templ TicketNotFound(props TicketNotFoundProps) {
 					<path d="M12 8v4M12 16h.01"></path>
 				</svg>
 			</div>
-			<div class="edc-empty__title">Ticket #{ props.Ref } introuvable</div>
-			<div class="edc-empty__subtitle">
-				Ce ticket a été supprimé côté backend et n'existe plus.
-				Seule une référence locale subsiste ; vous pouvez la supprimer pour
-				retirer ce ticket de votre liste.
-			</div>
+			<div class="edc-empty__title">{ i18n.T(ctx, "ticket.not_found_title", "Ref", props.Ref) }</div>
+<div class="edc-empty__subtitle">{ i18n.T(ctx, "ticket.not_found_body") }</div>
 			<form
 				method="post"
 				action={ templ.SafeURL("/projects/" + props.ProjectSlug + "/tickets/" + props.Ref + "/delete") }
-				onsubmit="return confirm('Supprimer la référence locale de ce ticket ? Cette action est irréversible.')"
+				onsubmit={ confirmScript(i18n.T(ctx, "ticket.delete_mapping_confirm")) }
 				style="margin-top:var(--space-4);"
 			>
 				@component.Button(component.ButtonProps{Variant: component.ButtonDanger, Size: component.ButtonSm, Type: "submit"}) {
-					Supprimer la référence locale
+					{ i18n.T(ctx, "ticket.delete_mapping") }
 				}
 			</form>
 		</div>

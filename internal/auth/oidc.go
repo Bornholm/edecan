@@ -11,6 +11,8 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 	githuboauth "golang.org/x/oauth2/github"
+
+	"edecan/internal/i18n"
 )
 
 // Identity est l'identité résolue après un échange OIDC réussi.
@@ -30,9 +32,9 @@ type Identity struct {
 // pour l'instant derrière ce type).
 type IdPConfig struct {
 	Name string
-	// Label est le libellé affiché sur le bouton de la page de connexion.
-	// Si vide, Name est utilisé.
-	Label        string
+	// Label est le libellé affiché sur le bouton de la page de connexion,
+	// possiblement décliné par langue. Si vide, Name est utilisé.
+	Label        i18n.Localized
 	Type         string // "oidc" (défaut) | "oauth2"
 	Issuer       string // ignoré pour Type "oauth2"
 	ClientID     string
@@ -55,7 +57,7 @@ const (
 // authorization code.
 type idP struct {
 	name     string
-	label    string
+	label    i18n.Localized
 	kind     idPKind
 	provider *oidc.Provider        // nil pour kind == idPKindGitHub
 	verifier *oidc.IDTokenVerifier // nil pour kind == idPKindGitHub
@@ -78,8 +80,8 @@ func NewManager(ctx context.Context, configs []IdPConfig) (*Manager, error) {
 
 	for _, c := range configs {
 		label := c.Label
-		if label == "" {
-			label = c.Name
+		if label.Empty() {
+			label = i18n.Static(c.Name)
 		}
 		switch c.Type {
 		case "", "oidc":
@@ -128,7 +130,7 @@ func NewManager(ctx context.Context, configs []IdPConfig) (*Manager, error) {
 // dans les URLs (/auth/{name}/start), Label est le libellé du bouton.
 type IdPInfo struct {
 	Name  string
-	Label string
+	Label i18n.Localized
 }
 
 // IdPs retourne les IdP enregistrés (triés par nom), pour l'affichage de la

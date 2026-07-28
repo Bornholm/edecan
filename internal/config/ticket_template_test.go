@@ -1,6 +1,7 @@
 package config
 
 import (
+	"edecan/internal/i18n"
 	"strings"
 	"testing"
 )
@@ -28,8 +29,8 @@ func TestValidateTicketTemplates(t *testing.T) {
 			name: "modèles valides référencés par un backend et une persona",
 			mutate: func(cfg *Config) {
 				cfg.TicketTemplates = []TicketTemplateConfig{
-					{Name: "bug", Body: "## Contexte", Tags: []string{"bug"}},
-					{Name: "evolution", Body: "## Besoin", Tags: []string{"enhancement"}},
+					{Name: "bug", Body: i18n.Static("## Contexte"), Tags: []string{"bug"}},
+					{Name: "evolution", Body: i18n.Static("## Besoin"), Tags: []string{"enhancement"}},
 				}
 				cfg.TicketBackends[0].TicketTemplates = []string{"bug", "evolution"}
 				cfg.TicketBackends[0].Tags = []string{"via-edecan"}
@@ -41,7 +42,7 @@ func TestValidateTicketTemplates(t *testing.T) {
 		{
 			name: "modèle sans nom",
 			mutate: func(cfg *Config) {
-				cfg.TicketTemplates = []TicketTemplateConfig{{Body: "## Contexte"}}
+				cfg.TicketTemplates = []TicketTemplateConfig{{Body: i18n.Static("## Contexte")}}
 			},
 			wantErr: "sans nom",
 		},
@@ -56,8 +57,8 @@ func TestValidateTicketTemplates(t *testing.T) {
 			name: "modèles homonymes",
 			mutate: func(cfg *Config) {
 				cfg.TicketTemplates = []TicketTemplateConfig{
-					{Name: "bug", Body: "a"},
-					{Name: "bug", Body: "b"},
+					{Name: "bug", Body: i18n.Static("a")},
+					{Name: "bug", Body: i18n.Static("b")},
 				}
 			},
 			wantErr: "nom dupliqué",
@@ -65,7 +66,7 @@ func TestValidateTicketTemplates(t *testing.T) {
 		{
 			name: "tag vide sur un modèle",
 			mutate: func(cfg *Config) {
-				cfg.TicketTemplates = []TicketTemplateConfig{{Name: "bug", Body: "a", Tags: []string{""}}}
+				cfg.TicketTemplates = []TicketTemplateConfig{{Name: "bug", Body: i18n.Static("a"), Tags: []string{""}}}
 			},
 			wantErr: "tag vide",
 		},

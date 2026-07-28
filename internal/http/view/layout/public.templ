@@ -1,5 +1,7 @@
 package layout
 
+import "edecan/internal/i18n"
+
 // PublicShell est la coquille des pages publiques en lecture seule (conversation
 // partagée, PLAN-UX-CHAT §Phase 4.5). Volontairement distincte de Shell : AUCUN
 // rail, aucune liste de projets/sessions, aucune information utilisateur, aucun
@@ -10,7 +12,7 @@ package layout
 // (mécanisme honoré par les moteurs même hors <head>), en complément de la
 // nature non listée de ces liens.
 templ PublicShell(subtitle string) {
-	@Base("Conversation partagée") {
+	@Base(i18n.T(ctx, "public.page_title")) {
 		<div class="edc-public">
 			<header class="edc-public__header">
 				<div class="edc-public__header-inner">
@@ -20,16 +22,16 @@ templ PublicShell(subtitle string) {
 								<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"></path>
 							</svg>
 						</span>
-						<span class="edc-public__name">edecán</span>
+						<span class="edc-public__name">{ BrandTitle }</span>
 					</span>
 					<span class="edc-public__tag">
 						if subtitle != "" {
 							{ subtitle }
 						} else {
-							Conversation partagée · lecture seule
+							{ i18n.T(ctx, "public.subtitle") }
 						}
 					</span>
-					<button type="button" class="edc-public__theme-toggle" onclick="edcToggleTheme()" aria-label="Changer de thème">
+					<button type="button" class="edc-public__theme-toggle" onclick="edcToggleTheme()" aria-label={ i18n.T(ctx, "common.toggle_theme") }>
 						<span class="edc-theme-icon--sun">
 							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 								<path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42M12 6a6 6 0 100 12A6 6 0 0012 6z"></path>
@@ -47,7 +49,7 @@ templ PublicShell(subtitle string) {
 				{ children... }
 			</main>
 			<footer class="edc-public__footer">
-				<span>Propulsé par <a href="/" class="edc-public__footer-link">edecán</a> — support assisté par IA.</span>
+				<span>{ i18n.T(ctx, "public.powered_by") } <a href="/" class="edc-public__footer-link">{ BrandTitle }</a> — { i18n.T(ctx, "public.tagline") }</span>
 			</footer>
 		</div>
 	}
