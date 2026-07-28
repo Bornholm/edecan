@@ -37,7 +37,7 @@ func (c *stubClient) ChatCompletion(ctx context.Context, funcs ...llm.ChatComple
 	}
 	c.completions++
 
-	if len(opts.Messages) > 0 && opts.Messages[len(opts.Messages)-1].Content() == forceAnswerInstruction {
+	if len(opts.Messages) > 0 && opts.Messages[len(opts.Messages)-1].Content() == forceAnswerInstruction(ctx) {
 		c.sawInstruction = true
 		return stubResponse{content: "réponse finale à partir du contexte"}, nil
 	}

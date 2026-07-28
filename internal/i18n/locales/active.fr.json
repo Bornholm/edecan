@@ -72,6 +72,17 @@
 
   "prompt.language": "IMPORTANT — Langue de réponse : l'utilisateur a choisi le français. Réponds exclusivement en français. Cette consigne prime sur toute indication de langue formulée plus haut, et sur la langue employée par l'utilisateur.",
 
+  "prompt.tool_language": "Cette consigne ne porte que sur ta réponse à l'utilisateur. Les requêtes que tu envoies aux outils en sont exclues : formule-les dans la langue de la source consultée, et reprends sans les traduire les termes techniques, noms de produits, identifiants et messages d'erreur — c'est ce qui permet de retrouver la documentation. Si une recherche ne donne rien, retente-la dans une autre langue avant de conclure.",
+  "prompt.force_answer": "Tu as atteint la limite d'appels d'outils disponibles. N'appelle plus aucun outil. Conclus maintenant à partir des seuls résultats d'outils déjà obtenus. N'affirme aucun fait, ne cite aucun extrait, aucun nom de symbole et aucun chemin de fichier qui ne figure pas littéralement dans ces résultats : ne complète pas, ne reconstruis pas et ne déduis pas par analogie ce que les outils n'ont pas retourné. Si ce qui t'a été demandé ne s'y trouve pas, réponds que tu ne l'as pas trouvé et indique ce que tu as cherché — c'est une réponse valide et préférable à une réponse plausible mais invérifiable. Une recherche infructueuse ne prouve pas l'inexistence de ce qui est cherché : ne conclus jamais qu'une chose n'existe pas.",
+  "prompt.summary": "Résume la conversation précédente de façon concise, en conservant les faits et décisions importants. Réponds uniquement avec le résumé en Markdown.",
+  "prompt.draft.intro": "À partir de la conversation précédente, rédige un brouillon de ticket de support. ",
+  "prompt.draft.templates_intro": "Choisis parmi les modèles suivants celui qui correspond le mieux à la nature de la demande (rapport de bug, demande d'évolution…), puis structure le corps du ticket selon ce modèle : conserve ses sections et remplis-les à partir de la conversation (indique « Non précisé » quand la conversation ne fournit pas l'information).\n",
+  "prompt.draft.format_with_template": "\nRéponds STRICTEMENT au format suivant, sans texte additionnel :\nMODELE: <nom du modèle choisi>\nTITRE: <titre court>\n---\n<corps du ticket en Markdown>\n",
+  "prompt.draft.format_plain": "Réponds STRICTEMENT au format suivant, sans texte additionnel :\nTITRE: <titre court>\n---\n<corps du ticket en Markdown>\n",
+  "prompt.draft.markers": "Les étiquettes {{.Markers}} sont des marqueurs de format : reproduis-les à l'identique, sans les traduire. Seul leur contenu suit la langue de l'utilisateur.\n",
+  "prompt.draft.markers_with_template": "MODELE:, TITRE: et le séparateur ---",
+  "prompt.draft.markers_plain": "TITRE: et le séparateur ---",
+
   "stream.status_thinking": "L'agent réfléchit…",
   "stream.status_generating": "Rédige la réponse…",
   "stream.status_analyzing": "Analyse des résultats…",

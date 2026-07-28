@@ -72,6 +72,17 @@
 
   "prompt.language": "IMPORTANT — Reply language: the user has chosen English. Reply exclusively in English. This instruction overrides any language requirement stated above, and the language the user writes in.",
 
+  "prompt.tool_language": "This instruction covers only your reply to the user. Queries you send to tools are excluded: phrase them in the language of the source being searched, and carry over technical terms, product names, identifiers and error messages untranslated — that is what makes the documentation findable. If a search returns nothing, retry it in another language before concluding.",
+  "prompt.force_answer": "You have reached the limit of available tool calls. Do not call any further tool. Conclude now from the tool results already obtained. State no fact, quote no excerpt, no symbol name and no file path that does not appear literally in those results: do not fill gaps, do not reconstruct, and do not infer by analogy what the tools did not return. If what you were asked for is not there, answer that you did not find it and state what you searched for — that is a valid answer, and preferable to a plausible but unverifiable one. An unsuccessful search does not prove that what is sought does not exist: never conclude that something does not exist.",
+  "prompt.summary": "Summarise the previous conversation concisely, keeping the important facts and decisions. Reply with the Markdown summary only.",
+  "prompt.draft.intro": "From the previous conversation, draft a support ticket. ",
+  "prompt.draft.templates_intro": "Pick from the templates below the one that best matches the nature of the request (bug report, feature request…), then structure the ticket body according to that template: keep its sections and fill them in from the conversation (write “Not specified” when the conversation does not provide the information).\n",
+  "prompt.draft.format_with_template": "\nReply STRICTLY in the following format, with no additional text:\nMODELE: <name of the chosen template>\nTITRE: <short title>\n---\n<ticket body in Markdown>\n",
+  "prompt.draft.format_plain": "Reply STRICTLY in the following format, with no additional text:\nTITRE: <short title>\n---\n<ticket body in Markdown>\n",
+  "prompt.draft.markers": "The labels {{.Markers}} are format markers: reproduce them verbatim, without translating them. Only their content follows the user's language.\n",
+  "prompt.draft.markers_with_template": "MODELE:, TITRE: and the --- separator",
+  "prompt.draft.markers_plain": "TITRE: and the --- separator",
+
   "stream.status_thinking": "The agent is thinking…",
   "stream.status_generating": "Writing the reply…",
   "stream.status_analyzing": "Analysing the results…",

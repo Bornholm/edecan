@@ -72,6 +72,17 @@
 
   "prompt.language": "IMPORTANTE — Idioma de respuesta: el usuario ha elegido el español. Responde exclusivamente en español. Esta consigna prevalece sobre cualquier indicación de idioma formulada más arriba, y sobre el idioma que emplee el usuario.",
 
+  "prompt.tool_language": "Esta consigna solo afecta a tu respuesta al usuario. Las consultas que envías a las herramientas quedan excluidas: formúlalas en el idioma de la fuente consultada y reproduce sin traducir los términos técnicos, nombres de productos, identificadores y mensajes de error — es lo que permite encontrar la documentación. Si una búsqueda no devuelve nada, reinténtala en otro idioma antes de concluir.",
+  "prompt.force_answer": "Has alcanzado el límite de llamadas a herramientas disponibles. No llames a ninguna herramienta más. Concluye ahora únicamente a partir de los resultados de herramientas ya obtenidos. No afirmes ningún hecho, no cites ningún extracto, ningún nombre de símbolo y ninguna ruta de archivo que no figure literalmente en esos resultados: no completes, no reconstruyas y no deduzcas por analogía lo que las herramientas no han devuelto. Si lo que se te ha pedido no está ahí, responde que no lo has encontrado e indica qué has buscado — es una respuesta válida y preferible a una respuesta plausible pero inverificable. Una búsqueda infructuosa no prueba la inexistencia de lo buscado: nunca concluyas que algo no existe.",
+  "prompt.summary": "Resume la conversación anterior de forma concisa, conservando los hechos y decisiones importantes. Responde únicamente con el resumen en Markdown.",
+  "prompt.draft.intro": "A partir de la conversación anterior, redacta un borrador de ticket de soporte. ",
+  "prompt.draft.templates_intro": "Elige entre las plantillas siguientes la que mejor corresponda a la naturaleza de la solicitud (informe de error, solicitud de mejora…), y estructura el cuerpo del ticket según esa plantilla: conserva sus secciones y complétalas a partir de la conversación (indica «No especificado» cuando la conversación no proporcione la información).\n",
+  "prompt.draft.format_with_template": "\nResponde ESTRICTAMENTE con el formato siguiente, sin texto adicional:\nMODELE: <nombre de la plantilla elegida>\nTITRE: <título breve>\n---\n<cuerpo del ticket en Markdown>\n",
+  "prompt.draft.format_plain": "Responde ESTRICTAMENTE con el formato siguiente, sin texto adicional:\nTITRE: <título breve>\n---\n<cuerpo del ticket en Markdown>\n",
+  "prompt.draft.markers": "Las etiquetas {{.Markers}} son marcadores de formato: reprodúcelas de forma idéntica, sin traducirlas. Solo su contenido sigue el idioma del usuario.\n",
+  "prompt.draft.markers_with_template": "MODELE:, TITRE: y el separador ---",
+  "prompt.draft.markers_plain": "TITRE: y el separador ---",
+
   "stream.status_thinking": "El agente está pensando…",
   "stream.status_generating": "Redactando la respuesta…",
   "stream.status_analyzing": "Analizando los resultados…",

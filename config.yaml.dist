@@ -118,6 +118,12 @@ agents:
     # français ») : edecán ajoute automatiquement, en fin de prompt système,
     # une consigne de réponse dans la langue choisie par l'utilisateur. Une
     # consigne de langue en dur ici la contredirait.
+    #
+    # Pour un agent doté de serveurs MCP, cette consigne est complétée d'une
+    # réserve : seule la réponse suit la langue de l'utilisateur, les requêtes
+    # envoyées aux outils sont formulées dans la langue de la source consultée
+    # (sans quoi une base de connaissance francophone deviendrait
+    # introuvable pour un utilisateur hispanophone).
     system_prompt: |
       Tu es l'agent de support niveau 1 d'edecán. Réponds de façon directe et
       professionnelle. Si tu ne peux pas résoudre la demande,

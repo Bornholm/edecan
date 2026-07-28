@@ -28,7 +28,7 @@ func toolTurnHistory() []model.Message {
 // tel quel dans le contexte du modèle — c'est ce qui donne à l'agent la mémoire
 // de ses propres recherches aux tours suivants.
 func TestToLLMMessagesReplaysToolTurn(t *testing.T) {
-	messages := toLLMMessages(context.Background(), "consigne système", toolTurnHistory())
+	messages := toLLMMessages(context.Background(), "consigne système", false, toolTurnHistory())
 
 	if len(messages) != 5 {
 		t.Fatalf("attendu 5 messages (système + 4), obtenu %d", len(messages))
@@ -70,7 +70,7 @@ func TestToLLMMessagesDropsOrphanToolResult(t *testing.T) {
 
 	// Le message système n'est jamais vide : même sans prompt configuré, la
 	// directive de langue en produit un (cf. withLanguageDirective).
-	messages := toLLMMessages(context.Background(), "", truncated)
+	messages := toLLMMessages(context.Background(), "", false, truncated)
 
 	if len(messages) != 2 {
 		t.Fatalf("attendu le message système et le seul message conversationnel, obtenu %d messages", len(messages))
@@ -88,7 +88,7 @@ func TestToLLMMessagesDropsCallWithoutResult(t *testing.T) {
 	// Retire le résultat, en conservant l'appel.
 	history = append(history[:2], history[3])
 
-	messages := toLLMMessages(context.Background(), "", history)
+	messages := toLLMMessages(context.Background(), "", false, history)
 
 	for _, m := range messages {
 		if _, ok := m.(llm.ToolCallsMessage); ok {
@@ -231,7 +231,7 @@ func TestToLLMMessagesInjecteLaLangue(t *testing.T) {
 
 	for lang, attendu := range cases {
 		ctx := i18n.WithLanguage(context.Background(), i18n.Parse(lang))
-		messages := toLLMMessages(ctx, "consigne système", nil)
+		messages := toLLMMessages(ctx, "consigne système", false, nil)
 
 		if len(messages) != 1 {
 			t.Fatalf("%s: attendu le seul message système, obtenu %d", lang, len(messages))
@@ -248,8 +248,52 @@ func TestToLLMMessagesInjecteLaLangue(t *testing.T) {
 	// Sans consigne configurée, la directive constitue à elle seule le prompt
 	// système — la langue s'applique quand même.
 	ctx := i18n.WithLanguage(context.Background(), i18n.Parse("es"))
-	messages := toLLMMessages(ctx, "", nil)
+	messages := toLLMMessages(ctx, "", false, nil)
 	if len(messages) != 1 || !strings.Contains(messages[0].Content(), "español") {
 		t.Errorf("sans consigne configurée, la directive de langue doit subsister: %v", messages)
+	}
+}
+
+// TestToLLMMessagesReserveLesRequetesDOutils : la consigne de langue porte sur
+// la réponse à l'utilisateur, pas sur les requêtes envoyées aux outils — sans
+// cette réserve, un utilisateur hispanophone déclencherait des recherches en
+// espagnol dans une base de connaissance rédigée dans une autre langue. La
+// réserve n'a rien à faire dans le contexte d'un agent sans outil.
+func TestToLLMMessagesReserveLesRequetesDOutils(t *testing.T) {
+	ctx := i18n.WithLanguage(context.Background(), i18n.Parse("es"))
+	reserve := i18n.T(ctx, "prompt.tool_language")
+
+	avecOutils := toLLMMessages(ctx, "consigne", true, nil)[0].Content()
+	if !strings.Contains(avecOutils, reserve) {
+		t.Errorf("agent outillé : réserve sur les requêtes d'outils absente du prompt:\n%s", avecOutils)
+	}
+
+	sansOutil := toLLMMessages(ctx, "consigne", false, nil)[0].Content()
+	if strings.Contains(sansOutil, reserve) {
+		t.Errorf("agent sans outil : réserve inutile ajoutée au prompt:\n%s", sansOutil)
+	}
+}
+
+// TestConsignesInternesSuiventLaLangue : les consignes qui ferment le contexte
+// juste avant la réponse (plafond d'outils, résumé, brouillon de ticket)
+// doivent être servies dans la langue de l'utilisateur — laissées en français,
+// elles contrediraient la directive de langue au moment où elle pèse le plus.
+func TestConsignesInternesSuiventLaLangue(t *testing.T) {
+	ctx := i18n.WithLanguage(context.Background(), i18n.Parse("es"))
+
+	if got := forceAnswerInstruction(ctx); !strings.Contains(got, "herramientas") {
+		t.Errorf("consigne de conclusion non traduite: %q", got)
+	}
+	if got := i18n.T(ctx, "prompt.summary"); !strings.Contains(got, "Resume") {
+		t.Errorf("consigne de résumé non traduite: %q", got)
+	}
+
+	draft := draftInstruction(ctx, nil)
+	if !strings.Contains(draft, "borrador") {
+		t.Errorf("consigne de brouillon non traduite: %q", draft)
+	}
+	// Les marqueurs de format, eux, restent littéraux : parseDraft en dépend.
+	if !strings.Contains(draft, "TITRE:") {
+		t.Errorf("marqueur TITRE: perdu à la traduction: %q", draft)
 	}
 }
