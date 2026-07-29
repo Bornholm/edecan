@@ -495,6 +495,64 @@
   });
 })();
 
+// ── Module menu : petit menu déroulant (actions d'en-tête sur mobile) ────────
+//
+// Un conteneur `[data-edc-menu]` porte un déclencheur `[data-edc-menu-toggle]`
+// et son panneau ; l'ouverture est signalée par la classe
+// `<bloc>--open` posée sur le conteneur, le CSS décidant s'il y a menu ou non
+// (sur grand écran les actions sont alignées et le déclencheur masqué).
+// Le panneau est du markup ordinaire, remplacé au fil des swaps htmx : les
+// gestionnaires sont donc posés en délégation sur `document`.
+(function () {
+  "use strict";
+
+  function openClass(menu) {
+    // La classe d'état dérive de la classe de bloc du conteneur
+    // (`edc-chat-header__tools` → `edc-chat-header__tools--open`).
+    return menu.classList[0] + "--open";
+  }
+
+  function setOpen(menu, open) {
+    menu.classList.toggle(openClass(menu), open);
+    const toggle = menu.querySelector("[data-edc-menu-toggle]");
+    if (toggle) {
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+  }
+
+  function closeAll(except) {
+    document.querySelectorAll("[data-edc-menu]").forEach(function (menu) {
+      if (menu !== except) {
+        setOpen(menu, false);
+      }
+    });
+  }
+
+  window.edc.register("menu", {
+    init: function () {
+      document.addEventListener("click", function (evt) {
+        const toggle = evt.target.closest("[data-edc-menu-toggle]");
+        const menu = toggle && toggle.closest("[data-edc-menu]");
+        if (menu) {
+          const open = !menu.classList.contains(openClass(menu));
+          closeAll(menu);
+          setOpen(menu, open);
+          return;
+        }
+        // Clic ailleurs — y compris sur une action du menu, qui ouvre une
+        // modale ou déclenche une requête htmx : le menu se referme.
+        closeAll(null);
+      });
+
+      document.addEventListener("keydown", function (evt) {
+        if (evt.key === "Escape") {
+          closeAll(null);
+        }
+      });
+    },
+  });
+})();
+
 // ── Module reconnect : coupure & reconnexion du flux SSE ─────────────────────
 //
 // L'extension SSE d'htmx tente une reconnexion automatique en cas de coupure.

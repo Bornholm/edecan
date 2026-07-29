@@ -58,6 +58,7 @@
   "chat.ticket_link": "Ticket n.º {{.Ref}}",
   "chat.share": "Compartir",
   "chat.useful": "Útil",
+  "chat.session_actions": "Acciones de la sesión",
   "chat.feedback_thanks": "Gracias por su comentario",
   "chat.composer_placeholder": "Escriba su pregunta…",
   "chat.composer_placeholder_wide": "Escriba su pregunta… (Intro para enviar)",

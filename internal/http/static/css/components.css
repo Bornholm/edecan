@@ -1450,6 +1450,21 @@ html[data-theme="light"] .edc-theme-icon--moon {
   gap: 3px;
   text-decoration: none;
 }
+.edc-chat-header__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* Conteneur des actions : simple boîte alignée à droite sur grand écran, où le
+   bouton « ⋯ » reste inerte ; c'est le responsive (§Responsive) qui en fait un
+   menu déroulant. */
+.edc-chat-header__tools {
+  position: relative;
+  flex-shrink: 0;
+}
+.edc-chat-header__more {
+  display: none;
+}
 .edc-chat-header__actions {
   display: flex;
   gap: 7px;
@@ -2601,19 +2616,68 @@ html[data-theme="light"] .edc-theme-icon--moon {
     min-height: 0;
   }
 
-  /* Chat : gouttières resserrées, actions d'en-tête repliées sous le titre. */
+  /* Chat : l'en-tête tient sur une seule ligne — titre ellipsé + bouton « ⋯ »
+     ouvrant les actions en menu. Sur un écran de téléphone, l'ancienne mise en
+     page (titre, sous-titre, puis rangée de boutons) mangeait près d'un
+     sixième de la hauteur utile au détriment de la conversation. */
   .edc-chat-header {
-    padding: 10px 12px;
+    padding: 7px 12px;
   }
   .edc-chat-header__inner {
-    flex-wrap: wrap;
+    gap: var(--space-2);
   }
-  .edc-chat-header__main {
-    flex: 1 1 100%;
+  .edc-chat-header__title {
+    font-size: var(--text-sm);
+  }
+  /* « Agent actif » disparaît : le sous-titre ne subsiste que pour le lien
+     ticket, et ne prend aucune hauteur en son absence. */
+  .edc-chat-header__status {
+    display: none;
+  }
+  .edc-chat-header__sub {
+    margin-top: 0;
+  }
+  .edc-chat-header__more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: none;
+    background: transparent;
+    color: var(--fg-2);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .edc-chat-header__more[aria-expanded="true"] {
+    background: var(--bg-raised);
+    color: var(--fg-1);
   }
   .edc-chat-header__actions {
-    flex: 1 1 100%;
-    flex-wrap: wrap;
+    display: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 60;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 190px;
+    padding: 6px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-xl);
+  }
+  .edc-chat-header__tools--open .edc-chat-header__actions {
+    display: flex;
+  }
+  /* Entrées de menu : pleine largeur, alignées à gauche, cible tactile
+     confortable. Le badge « Merci pour votre retour » remplace en place le
+     bouton « Utile » (swap htmx) et hérite donc du même gabarit. */
+  .edc-chat-header__actions > * {
+    width: 100%;
+    justify-content: flex-start;
+    min-height: 38px;
   }
   .edc-chat__messages {
     padding: 14px 12px;
@@ -2744,9 +2808,6 @@ html[data-theme="light"] .edc-theme-icon--moon {
 @media (max-width: 420px) {
   .edc-message__col {
     max-width: 100%;
-  }
-  .edc-chat-header__actions .edc-btn {
-    flex: 1 1 auto;
   }
 }
 

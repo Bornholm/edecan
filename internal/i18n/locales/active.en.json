@@ -58,6 +58,7 @@
   "chat.ticket_link": "Ticket #{{.Ref}}",
   "chat.share": "Share",
   "chat.useful": "Helpful",
+  "chat.session_actions": "Session actions",
   "chat.feedback_thanks": "Thanks for your feedback",
   "chat.composer_placeholder": "Ask your question…",
   "chat.composer_placeholder_wide": "Ask your question… (Enter to send)",
