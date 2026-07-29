@@ -31,6 +31,9 @@ type ChatProps struct {
 	// « Transformer en ticket » sont masquées (cf. model.Project.HasTicketBackend).
 	HasTickets        bool
 	ActiveTicketCount int
+	// HasHomepage indique que le projet a une page d'accueil pour cet
+	// utilisateur (cf. layout.ShellProps.HasHomepage).
+	HasHomepage bool
 }
 
 func sessionHref(slug, id string) string { return "/projects/" + slug + "/chat/" + id }
@@ -101,6 +104,7 @@ templ Chat(props ChatProps) {
 		Projects:          props.Projects,
 		ActiveNav:         "chat",
 		HasTickets:        props.HasTickets,
+		HasHomepage:       props.HasHomepage,
 		ActiveTicketCount: props.ActiveTicketCount,
 		Sidebar:           chatSidebar(props),
 	}) {

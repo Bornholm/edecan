@@ -19,6 +19,7 @@ type TicketNotFoundProps struct {
 	// « introuvable dans le backend » (cf. fetchTicketCards).
 	Cards             []component.TicketCardProps
 	ActiveTicketCount int
+	HasHomepage       bool
 }
 
 // TicketNotFound s'affiche quand un ticket, encore référencé localement, a été
@@ -35,6 +36,7 @@ templ TicketNotFound(props TicketNotFoundProps) {
 		Projects:          props.Projects,
 		ActiveNav:         "tickets",
 		HasTickets:        true,
+		HasHomepage:       props.HasHomepage,
 		ActiveTicketCount: props.ActiveTicketCount,
 		Sidebar:           ticketsSidebar(props.ProjectSlug, props.Cards),
 	}) {

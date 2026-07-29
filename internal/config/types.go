@@ -56,8 +56,13 @@ type TicketTemplateConfig struct {
 // MCPServers est optionnel : les serveurs déclarés s'ajoutent à ceux de
 // l'agent pour les sessions des utilisateurs correspondants — de quoi réserver
 // des outils à une catégorie d'utilisateurs. Un serveur homonyme d'un serveur
-// de l'agent est ignoré (l'agent fait autorité). Au moins l'un de prompt ou
-// mcp_servers doit être renseigné.
+// de l'agent est ignoré (l'agent fait autorité). Au moins l'un de prompt,
+// mcp_servers ou homepage doit être renseigné.
+//
+// Homepage est optionnel : ce contenu Markdown, déclinable par langue
+// (cf. i18n.Localized), s'ajoute à la page d'accueil du projet
+// (ProjectConfig.Homepage) pour les utilisateurs correspondants — même
+// logique d'ajout que prompt et mcp_servers.
 //
 // TicketTemplates est optionnel : il référence par nom des modèles de tickets
 // (ticket_templates) qui s'ajoutent, pour les utilisateurs de cette persona,
@@ -71,6 +76,7 @@ type PersonaConfig struct {
 	Projects        []string          `yaml:"projects"`
 	MCPServers      []MCPServerConfig `yaml:"mcp_servers"`
 	TicketTemplates []string          `yaml:"ticket_templates"`
+	Homepage        i18n.Localized    `yaml:"homepage"`
 }
 
 // BrandingConfig personnalise l'enseigne affichée dans l'interface. Title
@@ -336,10 +342,18 @@ type MembershipRule struct {
 // règles d'appartenance utilisateur. TicketBackend est optionnel : laissé
 // vide, le projet ne propose que l'interface de chat (pas de tickets ni de
 // handover) — cf. model.Project.HasTicketBackend.
+//
+// Homepage est optionnelle : ce contenu Markdown, déclinable par langue
+// (cf. i18n.Localized), est affiché sur une page d'accueil propre au projet,
+// servie par défaut à la connexion et au changement de projet. Laissée vide,
+// le projet s'ouvre directement sur ses sessions de chat (aucune entrée
+// « Accueil » dans le rail). Les personas peuvent y ajouter leurs propres
+// sections (cf. PersonaConfig.Homepage).
 type ProjectConfig struct {
 	Slug          string           `yaml:"slug"`
 	Name          string           `yaml:"name"`
 	Agent         string           `yaml:"agent"`
 	TicketBackend string           `yaml:"ticket_backend"`
 	Membership    []MembershipRule `yaml:"membership"`
+	Homepage      i18n.Localized   `yaml:"homepage"`
 }

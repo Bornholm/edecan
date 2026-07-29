@@ -145,6 +145,16 @@ func (r *Registry) ProjectsForEmail(email string) []ProjectAccess {
 	return accesses
 }
 
+// PersonasForEmail retourne les personas correspondant à email pour le projet
+// projectID, dans l'ordre de déclaration (cf. model.Personas.Resolve) — les
+// services les résolvent eux-mêmes, cette méthode sert aux handlers qui n'en
+// passent par aucun (page d'accueil de projet, cf. handler.ProjectHome).
+func (r *Registry) PersonasForEmail(projectID model.ProjectID, email string) model.Personas {
+	return r.Personas.Resolve(projectID, func(pattern string) bool {
+		return auth.MatchesPattern(email, pattern)
+	})
+}
+
 // ProjectAccess associe un projet au rôle résolu pour un utilisateur donné.
 type ProjectAccess struct {
 	Project model.Project
@@ -263,6 +273,7 @@ func personaFromConfig(p config.PersonaConfig, templates map[string]model.Ticket
 		Projects:        projects,
 		MCPServers:      mcpServersFromConfig(p.MCPServers),
 		TicketTemplates: resolveTemplates(p.TicketTemplates, templates),
+		Homepage:        p.Homepage,
 	}
 }
 
@@ -290,5 +301,6 @@ func projectFromConfig(p config.ProjectConfig) model.Project {
 		AgentID:       model.AgentID(p.Agent),
 		TicketBackend: model.TicketBackendID(p.TicketBackend),
 		Membership:    rules,
+		Homepage:      p.Homepage,
 	}
 }

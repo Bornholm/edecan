@@ -1,6 +1,7 @@
 package component
 
 import (
+	"strconv"
 	"strings"
 
 	"edecan/internal/http/view/markdown"
@@ -56,6 +57,30 @@ func initials(name string) string {
 	return string(runes[:2])
 }
 
+// toolGroup porte un outil et le nombre d'appels consécutifs qui lui ont été
+// adressés — une seule pastille pour la série (« search ×3 »).
+type toolGroup struct {
+	Name  string
+	Count int
+}
+
+// groupTools compacte les appels successifs au même outil : l'agent en
+// enchaîne souvent plusieurs d'affilée, et une pastille par appel remplit
+// l'écran (surtout en mobile) sans rien apprendre de plus. Seules les
+// répétitions adjacentes fusionnent, pour que l'ordre chronologique des
+// outils reste lisible.
+func groupTools(tools []string) []toolGroup {
+	groups := make([]toolGroup, 0, len(tools))
+	for _, tool := range tools {
+		if n := len(groups); n > 0 && groups[n-1].Name == tool {
+			groups[n-1].Count++
+			continue
+		}
+		groups = append(groups, toolGroup{Name: tool, Count: 1})
+	}
+	return groups
+}
+
 func messageBodyHTML(content string) string {
 	html, err := markdown.ToHTML(content)
 	if err != nil {
@@ -85,10 +110,13 @@ templ ChatMessage(props ChatMessageProps) {
 			<div class="edc-message__col">
 				if len(props.Tools) > 0 {
 					<div class={ classes("edc-tools", ifClass(props.IsStreaming, "edc-tools--active")) }>
-						for _, tool := range props.Tools {
+						for _, group := range groupTools(props.Tools) {
 							<span class="edc-tools__pill">
 								<span class="edc-tools__dot"></span>
-								{ tool }
+								{ group.Name }
+								if group.Count > 1 {
+									<span class="edc-tools__count">{ "×" + strconv.Itoa(group.Count) }</span>
+								}
 							</span>
 						}
 					</div>

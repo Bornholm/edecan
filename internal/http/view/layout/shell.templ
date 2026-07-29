@@ -13,10 +13,12 @@ import (
 // page d'accueil : la connexion redirige directement vers le dernier projet
 // actif de l'utilisateur (cf. handler.Home).
 // ProjectOption est un projet accessible à l'utilisateur, proposé dans le
-// sélecteur de projet du rail (cf. handler.projectOptions).
+// sélecteur de projet du rail (cf. handler.projectOptions). Href est la page
+// d'entrée du projet : son accueil s'il en a un, ses sessions sinon.
 type ProjectOption struct {
 	Slug string
 	Name string
+	Href string
 }
 
 type ShellProps struct {
@@ -29,7 +31,12 @@ type ShellProps struct {
 	// sélecteur sous la puce projet dès qu'il y en a plus d'un (pas de page
 	// dédiée pour changer de projet).
 	Projects  []ProjectOption
-	ActiveNav string // "chat" | "tickets"
+	ActiveNav string // "home" | "chat" | "tickets"
+	// HasHomepage indique que le projet courant dispose d'une page d'accueil
+	// pour l'utilisateur (contenu configuré sur le projet ou apporté par une
+	// de ses personas). Faux ⇒ l'entrée de navigation Accueil est masquée
+	// (cf. model.Project.HomepageContent).
+	HasHomepage bool
 	// HasTickets indique que le projet courant est adossé à un backend de
 	// tickets. Faux ⇒ projet chat-only : l'entrée de navigation Tickets est
 	// masquée (cf. model.Project.HasTicketBackend).
@@ -140,7 +147,7 @@ templ Shell(props ShellProps) {
 							for _, p := range props.Projects {
 								<a
 									class={ "edc-rail__project-menu-item", templ.KV("edc-rail__project-menu-item--active", p.Slug == props.ProjectSlug) }
-									href={ templ.SafeURL("/projects/" + p.Slug + "/chat") }
+									href={ templ.SafeURL(p.Href) }
 								>
 									{ p.Name }
 								</a>
@@ -157,6 +164,17 @@ templ Shell(props ShellProps) {
 				}
 				if props.ProjectSlug != "" {
 					<nav class="edc-rail__nav">
+						if props.HasHomepage {
+							<a
+								class={ "edc-rail__navitem", templ.KV("edc-rail__navitem--active", props.ActiveNav == "home") }
+								href={ templ.SafeURL("/projects/" + props.ProjectSlug + "/home") }
+							>
+								<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+									<path d="M3 10.5L12 3l9 7.5M5 9.5V20a1 1 0 001 1h12a1 1 0 001-1V9.5"></path>
+								</svg>
+								<span class="edc-rail__navitem-label">{ i18n.T(ctx, "nav.home") }</span>
+							</a>
+						}
 						<a
 							class={ "edc-rail__navitem", templ.KV("edc-rail__navitem--active", props.ActiveNav == "chat") }
 							href={ templ.SafeURL("/projects/" + props.ProjectSlug + "/chat") }

@@ -19,6 +19,7 @@
   "role.user_label": "Usuario · {{.Project}}",
   "role.support_label": "Soporte · {{.Project}}",
 
+  "nav.home": "Inicio",
   "nav.sessions": "Sesiones",
   "nav.tickets": "Tickets",
 
@@ -44,6 +45,8 @@
   "shell.open_menu": "Abrir el menú",
   "shell.close_menu": "Cerrar el menú",
   "shell.logout": "Cerrar sesión",
+
+  "home.go_to_chat": "Iniciar una conversación",
 
   "chat.page_title": "Chat",
   "chat.new_session": "Nueva sesión",

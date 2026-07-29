@@ -279,9 +279,10 @@ func (c *Config) Validate() error {
 		names[p.Name] = struct{}{}
 
 		// Une persona doit apporter quelque chose : du contexte (prompt), des
-		// outils (mcp_servers), ou les deux.
-		if p.Prompt == "" && len(p.MCPServers) == 0 {
-			return fmt.Errorf("persona %q: prompt ou mcp_servers requis", p.Name)
+		// outils (mcp_servers), du contenu d'accueil (homepage), ou plusieurs
+		// à la fois.
+		if p.Prompt == "" && len(p.MCPServers) == 0 && p.Homepage.Empty() {
+			return fmt.Errorf("persona %q: prompt, mcp_servers ou homepage requis", p.Name)
 		}
 		if err := validateMCPServers(fmt.Sprintf("persona %q", p.Name), p.MCPServers); err != nil {
 			return err

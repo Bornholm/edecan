@@ -3,6 +3,8 @@ package config
 import (
 	"strings"
 	"testing"
+
+	"edecan/internal/i18n"
 )
 
 // baseValidConfig retourne une configuration minimale valide, à muter dans les
@@ -58,9 +60,17 @@ func TestValidatePersonas(t *testing.T) {
 			},
 		},
 		{
-			name:    "sans prompt ni serveur mcp",
+			name:    "sans prompt, serveur mcp ni contenu d'accueil",
 			persona: PersonaConfig{Name: "p", Filters: []string{"*@exemple.com"}},
-			wantErr: "prompt ou mcp_servers requis",
+			wantErr: "prompt, mcp_servers ou homepage requis",
+		},
+		{
+			name: "persona sans prompt mais dotée d'un contenu d'accueil",
+			persona: PersonaConfig{
+				Name:     "p",
+				Filters:  []string{"*@exemple.com"},
+				Homepage: i18n.Static("## Vos accès"),
+			},
 		},
 		{
 			name: "serveur mcp http sans url",

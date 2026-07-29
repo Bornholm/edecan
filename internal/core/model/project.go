@@ -1,5 +1,11 @@
 package model
 
+import (
+	"strings"
+
+	"edecan/internal/i18n"
+)
+
 // MembershipRule associe un pattern d'email à un rôle pour un projet
 // (SPEC §Authentification, point 2 et 3).
 type MembershipRule struct {
@@ -19,6 +25,11 @@ type Project struct {
 	AgentID       AgentID
 	TicketBackend TicketBackendID
 	Membership    []MembershipRule
+	// Homepage est le contenu Markdown de la page d'accueil du projet,
+	// déclinable par langue. Vide, le projet n'a pas de page d'accueil propre
+	// — sauf si une persona correspondante en apporte une
+	// (cf. HomepageContent).
+	Homepage i18n.Localized
 }
 
 // HasTicketBackend indique si le projet est adossé à un backend de tickets.
@@ -26,6 +37,33 @@ type Project struct {
 // aux tickets (liste, détail, handover) sont désactivées pour lui.
 func (p Project) HasTicketBackend() bool {
 	return p.TicketBackend != ""
+}
+
+// HomepageContent compose le contenu Markdown de la page d'accueil du projet
+// dans la langue lang : celui du projet, suivi des sections apportées par les
+// personas correspondantes (matched est supposé déjà résolu pour
+// l'utilisateur et le projet, cf. Personas.Resolve) — même principe d'ajout
+// que MergeMCPServers et TicketPolicy.CandidateTemplates, à ceci près qu'un
+// contenu ne remplace jamais un autre : ils se suivent.
+//
+// Un résultat vide signifie que le projet n'a pas de page d'accueil pour cet
+// utilisateur : ni entrée « Accueil » dans le rail, ni route servie.
+func (p Project) HomepageContent(lang string, matched Personas) string {
+	sections := make([]string, 0, 1+len(matched))
+	for _, content := range append([]i18n.Localized{p.Homepage}, matched.Homepages()...) {
+		if section := strings.TrimSpace(content.ResolveLang(lang)); section != "" {
+			sections = append(sections, section)
+		}
+	}
+	return strings.Join(sections, "\n\n")
+}
+
+// HasHomepage indique si le projet dispose d'une page d'accueil pour
+// l'utilisateur dont les personas correspondantes sont matched. La présence
+// d'un contenu ne dépend pas de la langue : i18n.Localized retombe sur la
+// première langue renseignée quand la langue demandée manque.
+func (p Project) HasHomepage(matched Personas) bool {
+	return p.HomepageContent(i18n.DefaultLanguage.String(), matched) != ""
 }
 
 // RoleFor résout le rôle d'un email pour ce projet. ok est false si aucune

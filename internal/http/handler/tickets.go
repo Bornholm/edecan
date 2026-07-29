@@ -214,6 +214,7 @@ func (h *Handlers) TicketsList(w http.ResponseWriter, r *http.Request) {
 		Projects:          h.projectOptions(user),
 		Cards:             cards,
 		ActiveTicketCount: countActiveTickets(cards),
+		HasHomepage:       h.hasHomepage(project, user),
 	}))
 }
 
@@ -449,6 +450,7 @@ func (h *Handlers) TicketDetailHandler(w http.ResponseWriter, r *http.Request) {
 		Attachments:        attachments,
 		Cards:              cards,
 		ActiveTicketCount:  countActiveTickets(cards),
+		HasHomepage:        h.hasHomepage(project, user),
 		// Un User clôture ses propres tickets (déjà vérifié par l'autorisation
 		// de TicketService.Get) ; un Support clôture et rouvre
 		// (SPEC §Tickets, points 25-26).
@@ -478,6 +480,7 @@ func (h *Handlers) renderTicketNotFound(w http.ResponseWriter, r *http.Request, 
 		Ref:               string(ref),
 		Cards:             cards,
 		ActiveTicketCount: countActiveTickets(cards),
+		HasHomepage:       h.hasHomepage(project, user),
 	}))
 }
 

@@ -42,6 +42,7 @@ type TicketsProps struct {
 	Projects          []layout.ProjectOption
 	Cards             []component.TicketCardProps
 	ActiveTicketCount int
+	HasHomepage       bool
 }
 
 // Tickets affiche le rail des tickets visibles selon le rôle (un User voit
@@ -57,6 +58,7 @@ templ Tickets(props TicketsProps) {
 		Projects:          props.Projects,
 		ActiveNav:         "tickets",
 		HasTickets:        true,
+		HasHomepage:       props.HasHomepage,
 		ActiveTicketCount: props.ActiveTicketCount,
 		Sidebar:           ticketsSidebar(props.ProjectSlug, props.Cards),
 	}) {

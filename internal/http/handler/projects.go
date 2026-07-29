@@ -2,10 +2,10 @@ package handler
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 
 	"edecan/internal/core/model"
+	"edecan/internal/core/service"
 	"edecan/internal/http/view/page"
 )
 
@@ -33,9 +33,9 @@ func (h *Handlers) defaultProjectSlug(ctx context.Context, user *model.User) (st
 	return string(accesses[0].Project.ID), nil
 }
 
-// Home redirige vers les sessions du dernier projet actif de l'utilisateur
-// (ou son premier projet accessible) — il n'y a pas de page d'accueil
-// dédiée.
+// Home redirige vers le dernier projet actif de l'utilisateur (ou son premier
+// projet accessible) : sur sa page d'accueil s'il en a une, sur ses sessions
+// sinon (cf. projectEntryPath).
 func (h *Handlers) Home(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	ctx := r.Context()
@@ -50,5 +50,50 @@ func (h *Handlers) Home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, fmt.Sprintf("/projects/%s/chat", slug), http.StatusSeeOther)
+	project := h.Registry.ProjectByID[model.ProjectID(slug)]
+	http.Redirect(w, r, h.projectEntryPath(project, user), http.StatusSeeOther)
+}
+
+// ProjectHome affiche la page d'accueil du projet : le contenu Markdown
+// configuré (projet + personas correspondantes), rendu dans la langue de la
+// requête. Un projet sans contenu d'accueil pour cet utilisateur n'a pas de
+// page d'accueil du tout — 404, même si l'URL est devinée.
+func (h *Handlers) ProjectHome(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	user := currentUser(r)
+	ctx := r.Context()
+
+	project, role, err := h.projectAndRole(ctx, slug, user)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+
+	content := h.homepageContent(ctx, project, user)
+	if content == "" {
+		writeServiceError(w, r, service.ErrNotFound)
+		return
+	}
+
+	// Un projet chat-only n'a pas de tickets : on n'appelle pas le backend.
+	var activeTicketCount int
+	if project.HasTicketBackend() {
+		cards, err := h.ticketCards(ctx, slug, project, user, role, "")
+		if err != nil {
+			writeServiceError(w, r, err)
+			return
+		}
+		activeTicketCount = countActiveTickets(cards)
+	}
+
+	render(w, r, page.Home(page.HomeProps{
+		ProjectSlug:       slug,
+		ProjectName:       project.Name,
+		UserDisplayName:   user.DisplayName,
+		UserRoleLabel:     userRoleLabel(ctx, role, project.Name),
+		Projects:          h.projectOptions(user),
+		Content:           content,
+		HasTickets:        project.HasTicketBackend(),
+		ActiveTicketCount: activeTicketCount,
+	}))
 }

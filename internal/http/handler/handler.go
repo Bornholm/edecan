@@ -132,14 +132,43 @@ func (h *Handlers) ticketsEnabled(slug string) bool {
 
 // projectOptions liste les projets accessibles à user, pour le sélecteur de
 // projet du rail (cf. layout.Shell) — il n'y a pas de page dédiée pour
-// changer de projet.
+// changer de projet. Chaque option pointe vers la page d'entrée du projet :
+// son accueil s'il en a un pour cet utilisateur, ses sessions sinon.
 func (h *Handlers) projectOptions(user *model.User) []layout.ProjectOption {
 	accesses := h.Registry.ProjectsForEmail(user.Email)
 	opts := make([]layout.ProjectOption, 0, len(accesses))
 	for _, a := range accesses {
-		opts = append(opts, layout.ProjectOption{Slug: string(a.Project.ID), Name: a.Project.Name})
+		opts = append(opts, layout.ProjectOption{
+			Slug: string(a.Project.ID),
+			Name: a.Project.Name,
+			Href: h.projectEntryPath(a.Project, user),
+		})
 	}
 	return opts
+}
+
+// homepageContent retourne le contenu Markdown de la page d'accueil du projet
+// pour user, dans la langue de la requête : celui du projet complété des
+// sections de ses personas (cf. model.Project.HomepageContent). Vide ⇒ le
+// projet n'a pas de page d'accueil pour cet utilisateur.
+func (h *Handlers) homepageContent(ctx context.Context, project model.Project, user *model.User) string {
+	return project.HomepageContent(i18n.Lang(ctx), h.Registry.PersonasForEmail(project.ID, user.Email))
+}
+
+// hasHomepage indique si le projet a une page d'accueil pour user — alimente
+// l'entrée « Accueil » du rail sur toutes les pages du projet.
+func (h *Handlers) hasHomepage(project model.Project, user *model.User) bool {
+	return project.HasHomepage(h.Registry.PersonasForEmail(project.ID, user.Email))
+}
+
+// projectEntryPath est le chemin d'entrée du projet pour user : son accueil
+// quand il en a un (SPEC : la page d'accueil est servie par défaut), ses
+// sessions de chat sinon.
+func (h *Handlers) projectEntryPath(project model.Project, user *model.User) string {
+	if h.hasHomepage(project, user) {
+		return "/projects/" + string(project.ID) + "/home"
+	}
+	return "/projects/" + string(project.ID) + "/chat"
 }
 
 // magicLinkLabel retourne le libellé du bouton d'envoi du lien de connexion :

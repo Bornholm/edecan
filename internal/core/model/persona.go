@@ -3,6 +3,8 @@ package model
 import (
 	"slices"
 	"strings"
+
+	"edecan/internal/i18n"
 )
 
 // Persona décrit une catégorie d'utilisateur connecté, identifiée par une série
@@ -32,6 +34,10 @@ type Persona struct {
 	// même principe de fusion que MCPServers : un modèle homonyme d'un modèle
 	// du backend est ignoré (cf. TicketPolicy.CandidateTemplates).
 	TicketTemplates []TicketTemplate
+	// Homepage est un contenu Markdown ajouté à la page d'accueil du projet
+	// pour les utilisateurs correspondant à la persona
+	// (cf. Project.HomepageContent).
+	Homepage i18n.Localized
 }
 
 // appliesToProject indique si la persona s'applique au projet donné.
@@ -85,6 +91,18 @@ func (ps Personas) MCPServers() []MCPServer {
 	var out []MCPServer
 	for _, p := range ps {
 		out = append(out, p.MCPServers...)
+	}
+	return out
+}
+
+// Homepages retourne les contenus d'accueil renseignés par les personas, dans
+// l'ordre — à ajouter à celui du projet via Project.HomepageContent.
+func (ps Personas) Homepages() []i18n.Localized {
+	var out []i18n.Localized
+	for _, p := range ps {
+		if !p.Homepage.Empty() {
+			out = append(out, p.Homepage)
+		}
 	}
 	return out
 }

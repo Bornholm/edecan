@@ -171,6 +171,7 @@ func main() {
 	protected := http.NewServeMux()
 	protected.HandleFunc("GET /", h.Home)
 
+	protected.HandleFunc("GET /projects/{slug}/home", h.ProjectHome)
 	protected.HandleFunc("GET /projects/{slug}/chat", h.ChatHome)
 	protected.HandleFunc("POST /projects/{slug}/chat/sessions", h.NewSession)
 	protected.HandleFunc("GET /projects/{slug}/chat/{sessionID}", h.SessionView)

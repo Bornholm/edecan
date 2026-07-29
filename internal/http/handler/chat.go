@@ -97,6 +97,7 @@ func (h *Handlers) ChatHome(w http.ResponseWriter, r *http.Request) {
 		Projects:          h.projectOptions(user),
 		Sessions:          buildSessionEntries(sessions, ""),
 		HasTickets:        project.HasTicketBackend(),
+		HasHomepage:       h.hasHomepage(project, user),
 		ActiveTicketCount: activeTicketCount,
 	}))
 }
@@ -222,6 +223,7 @@ func (h *Handlers) SessionView(w http.ResponseWriter, r *http.Request) {
 		Projects:          h.projectOptions(user),
 		Sessions:          entries,
 		HasTickets:        project.HasTicketBackend(),
+		HasHomepage:       h.hasHomepage(project, user),
 		ActiveTicketCount: activeTicketCount,
 		CurrentSession:    &current,
 		Messages:          buildMessageProps(ctx, messages, user.DisplayName),

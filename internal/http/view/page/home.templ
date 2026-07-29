@@ -1,0 +1,62 @@
+package page
+
+import (
+	"edecan/internal/http/view/layout"
+	"edecan/internal/http/view/markdown"
+	"edecan/internal/i18n"
+)
+
+// HomeProps configure Home — la page d'accueil d'un projet.
+type HomeProps struct {
+	ProjectSlug     string
+	ProjectName     string
+	UserDisplayName string
+	UserRoleLabel   string
+	Projects        []layout.ProjectOption
+	// Content est le contenu Markdown déjà résolu dans la langue de la requête
+	// (projet + personas correspondantes, cf. model.Project.HomepageContent).
+	Content           string
+	HasTickets        bool
+	ActiveTicketCount int
+}
+
+func renderHomepage(content string) string {
+	html, err := markdown.ToHTML(content)
+	if err != nil {
+		return content
+	}
+	return html
+}
+
+// Home affiche le contenu d'accueil configuré pour le projet — page servie par
+// défaut à la connexion et au changement de projet quand elle est définie
+// (cf. handler.ProjectHome). Le rail n'a pas de liste contextuelle ici : la
+// page n'énumère rien, elle porte un texte.
+templ Home(props HomeProps) {
+	@layout.Shell(layout.ShellProps{
+		Title:             props.ProjectName,
+		UserDisplayName:   props.UserDisplayName,
+		UserRoleLabel:     props.UserRoleLabel,
+		ProjectName:       props.ProjectName,
+		ProjectSlug:       props.ProjectSlug,
+		Projects:          props.Projects,
+		ActiveNav:         "home",
+		HasHomepage:       true,
+		HasTickets:        props.HasTickets,
+		ActiveTicketCount: props.ActiveTicketCount,
+	}) {
+		<div class="edc-home">
+			<div class="edc-home__inner edc-prose">
+				@templ.Raw(renderHomepage(props.Content))
+			</div>
+			<div class="edc-home__inner" style="margin-top:var(--space-8);">
+				<a class="edc-btn edc-btn--primary-subtle edc-btn--sm" href={ templ.SafeURL("/projects/" + props.ProjectSlug + "/chat") }>
+					<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+						<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"></path>
+					</svg>
+					{ i18n.T(ctx, "home.go_to_chat") }
+				</a>
+			</div>
+		</div>
+	}
+}

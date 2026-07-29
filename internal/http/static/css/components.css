@@ -602,6 +602,12 @@
   border-radius: var(--radius-full);
   padding: 3px 10px;
 }
+/* Multiplicateur d'appels successifs au même outil (cf. component.groupTools) :
+   variante tonale de la pastille, lisible sans capter l'œil avant le nom. */
+.edc-tools__count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.65;
+}
 .edc-tools__dot {
   width: 6px;
   height: 6px;

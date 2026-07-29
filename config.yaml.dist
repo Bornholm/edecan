@@ -312,11 +312,34 @@ ticket_backends:
       repo: "${EDECAN_GITHUB_REPO}"
       attachment_store: local-default
 
+# projects : les espaces de support. `homepage` (optionnel) est un contenu
+# Markdown affiché sur une page d'accueil propre au projet, servie par défaut à
+# la connexion et au changement de projet ; il se décline par langue, comme les
+# autres textes configurables. Omis, le projet s'ouvre directement sur ses
+# sessions de chat et aucune entrée « Accueil » n'apparaît dans le rail. Les
+# personas peuvent y ajouter leurs propres sections (cf. plus bas).
 projects:
   - slug: support-app
     name: "Support — Application"
     agent: support-generaliste
     ticket_backend: gitea-principal
+    homepage:
+      fr: |
+        # Bienvenue sur le support
+
+        Décrivez votre problème dans une **session de chat** : l'assistant
+        vous répond immédiatement et escalade vers un ticket si nécessaire.
+
+        - Horaires du support humain : 9h–18h, du lundi au vendredi
+        - [Documentation produit](https://docs.exemple.com)
+      en: |
+        # Welcome to support
+
+        Describe your issue in a **chat session**: the assistant answers right
+        away and escalates to a ticket when needed.
+
+        - Human support hours: 9am–6pm, Monday to Friday
+        - [Product documentation](https://docs.exemple.com)
     membership:
       - pattern: "*@support.exemple.com"
         role: support
@@ -352,7 +375,13 @@ projects:
 # réserver des outils à une catégorie d'utilisateurs. Un serveur portant le nom
 # d'un serveur déjà déclaré par l'agent est ignoré (l'agent fait autorité), tout
 # comme un doublon entre deux personas correspondantes. Au moins l'un de
-# `prompt` ou `mcp_servers` doit être renseigné.
+# `prompt`, `mcp_servers` ou `homepage` doit être renseigné.
+#
+# Une persona peut aussi ajouter du contenu à la page d'accueil du projet
+# (`homepage`, même format Markdown déclinable par langue que celle du projet) :
+# ses sections s'ajoutent, dans l'ordre de déclaration des personas, à la suite
+# du contenu du projet, et ne sont visibles que par les utilisateurs
+# correspondants. Une persona qui n'apporte qu'un contenu d'accueil est valide.
 #
 # Enfin, une persona peut proposer des modèles de tickets supplémentaires
 # (`ticket_templates`, référencés par nom) : ils s'ajoutent à ceux du backend
@@ -369,6 +398,17 @@ personas:
     # listés (par slug). Omis ⇒ la persona s'applique à tous les projets.
     projects:
       - support-app
+    # Section d'accueil réservée à cette persona : elle s'ajoute au contenu
+    # `homepage` du projet pour les seuls utilisateurs correspondants.
+    homepage:
+      fr: |
+        ## Votre contrat premium
+
+        Une ligne directe vous est réservée : +33 1 23 45 67 89.
+      en: |
+        ## Your premium plan
+
+        A direct line is reserved for you: +33 1 23 45 67 89.
     # Modèles de tickets réservés à cette persona, proposés à l'agent en plus
     # de ceux du backend lors du « Transformer en ticket ».
     # ticket_templates:

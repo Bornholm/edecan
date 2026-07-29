@@ -152,6 +152,7 @@ type TicketDetailProps struct {
 	// maître/détail, cf. maquette).
 	Cards             []component.TicketCardProps
 	ActiveTicketCount int
+	HasHomepage       bool
 }
 
 // TicketDetail affiche le fil d'échange complet d'un ticket — carte du
@@ -169,6 +170,7 @@ templ TicketDetail(props TicketDetailProps) {
 		Projects:          props.Projects,
 		ActiveNav:         "tickets",
 		HasTickets:        true,
+		HasHomepage:       props.HasHomepage,
 		ActiveTicketCount: props.ActiveTicketCount,
 		Sidebar:           ticketsSidebar(props.ProjectSlug, props.Cards),
 	}) {
