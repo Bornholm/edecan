@@ -36,10 +36,32 @@ type Registry struct {
 	AuthManager    *auth.Manager
 }
 
+// BuildOption configure un aspect optionnel du registre.
+type BuildOption func(*buildOptions)
+
+type buildOptions struct {
+	media port.ToolMediaStore
+}
+
+// WithToolMediaStore branche, sur chaque agent construit, le stockage des
+// médias renvoyés par les outils MCP. Il est fourni par l'appelant plutôt que
+// construit ici : il s'appuie sur la base de données, que le registre ne
+// connaît pas (cf. cmd/edecan/main.go).
+func WithToolMediaStore(media port.ToolMediaStore) BuildOption {
+	return func(o *buildOptions) {
+		o.media = media
+	}
+}
+
 // Build construit le Registry depuis cfg. Échoue fail-fast si un IdP est
 // inaccessible (découverte OIDC) ou si un provider LLM est inconnu — edecán
 // ne doit jamais démarrer avec une configuration partiellement utilisable.
-func Build(ctx context.Context, cfg *config.Config) (*Registry, error) {
+func Build(ctx context.Context, cfg *config.Config, funcs ...BuildOption) (*Registry, error) {
+	opts := &buildOptions{}
+	for _, fn := range funcs {
+		fn(opts)
+	}
+
 	r := &Registry{
 		ProjectByID:    make(map[model.ProjectID]model.Project, len(cfg.Projects)),
 		Agents:         make(map[model.AgentID]model.Agent, len(cfg.Agents)),
@@ -78,7 +100,12 @@ func Build(ctx context.Context, cfg *config.Config) (*Registry, error) {
 		// les ressources par session. La joignabilité d'un serveur MCP n'est
 		// donc pas vérifiée fail-fast au démarrage — une erreur de connexion
 		// remonte au premier message d'une session qui en a besoin.
-		r.ChatAgents[agent.ID] = llm.NewChatAgent(client)
+		agentOpts := []llm.ChatAgentOption{}
+		if opts.media != nil {
+			agentOpts = append(agentOpts, llm.WithToolMediaStore(opts.media))
+		}
+
+		r.ChatAgents[agent.ID] = llm.NewChatAgent(client, agentOpts...)
 	}
 
 	stores := make(map[string]port.AttachmentStore, len(cfg.AttachmentStores))
@@ -237,6 +264,29 @@ func ticketBackendFromConfig(b config.TicketBackendConfig, stores map[string]por
 	default:
 		return nil, fmt.Errorf("type de backend %q non supporté pour l'instant", b.Type)
 	}
+}
+
+// NewAttachmentStore construit l'emplacement de stockage nommé name parmi ceux
+// déclarés dans cfg. Retourne (nil, nil) si name est vide — l'emplacement est
+// alors simplement non configuré, ce qui n'est pas une erreur.
+//
+// Exportée pour les usages qui ont besoin d'un store *avant* Build : le
+// stockage des médias de chat combine un store et la base de données, que le
+// registre ne connaît pas (cf. WithToolMediaStore).
+func NewAttachmentStore(cfg *config.Config, name string) (port.AttachmentStore, error) {
+	if name == "" {
+		return nil, nil
+	}
+
+	for _, s := range cfg.AttachmentStores {
+		if s.Name == name {
+			return attachmentStoreFromConfig(s)
+		}
+	}
+
+	// config.Validate refuse déjà une référence inconnue : y arriver signale
+	// un appelant qui a court-circuité la validation.
+	return nil, fmt.Errorf("emplacement de stockage %q introuvable", name)
 }
 
 // attachmentStoreFromConfig construit un port.AttachmentStore depuis sa

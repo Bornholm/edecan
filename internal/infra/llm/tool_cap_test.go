@@ -53,6 +53,10 @@ func (c *stubClient) Embeddings(ctx context.Context, inputs []string, funcs ...l
 	panic("non utilisé")
 }
 
+func (c *stubClient) Transcription(ctx context.Context, audio []byte, funcs ...llm.TranscriptionOptionFunc) (llm.TranscriptionResponse, error) {
+	panic("non utilisé")
+}
+
 // testToolName et testToolCallID sont partagés par l'outil de test et les
 // appels d'outil simulés : genai apparie un appel à son outil par le nom (cf.
 // llm.ExecuteToolCall), donc une source unique évite tout couplage fragile
@@ -150,6 +154,10 @@ func (c *failOnceClient) Embeddings(ctx context.Context, inputs []string, funcs 
 	panic("non utilisé")
 }
 
+func (c *failOnceClient) Transcription(ctx context.Context, audio []byte, funcs ...llm.TranscriptionOptionFunc) (llm.TranscriptionResponse, error) {
+	panic("non utilisé")
+}
+
 // reasoningResponse implémente llm.ReasoningChatCompletionResponse : une
 // réponse textuelle accompagnée d'un raisonnement.
 type reasoningResponse struct {
@@ -173,6 +181,10 @@ func (c *reasoningClient) ChatCompletionStream(ctx context.Context, funcs ...llm
 }
 
 func (c *reasoningClient) Embeddings(ctx context.Context, inputs []string, funcs ...llm.EmbeddingsOptionFunc) (llm.EmbeddingsResponse, error) {
+	panic("non utilisé")
+}
+
+func (c *reasoningClient) Transcription(ctx context.Context, audio []byte, funcs ...llm.TranscriptionOptionFunc) (llm.TranscriptionResponse, error) {
 	panic("non utilisé")
 }
 

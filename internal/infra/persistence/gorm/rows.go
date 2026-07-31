@@ -109,3 +109,20 @@ type MagicLinkRow struct {
 }
 
 func (MagicLinkRow) TableName() string { return "magic_links" }
+
+// ChatMediaRow est la projection GORM de model.ChatMedia. Ref porte un index
+// unique : c'est la clé d'accès publique du média (cf. route
+// /chat/media/{ref}) ; SessionID est indexé pour purger les médias d'une
+// session supprimée. Le contenu binaire n'est pas stocké ici — il vit dans le
+// port.AttachmentStore, Ref étant la référence qu'il a produite.
+type ChatMediaRow struct {
+	ID        uint   `gorm:"primaryKey"`
+	SessionID uint   `gorm:"index"`
+	Ref       string `gorm:"uniqueIndex"`
+	MimeType  string
+	Alt       string
+	ToolName  string
+	CreatedAt time.Time
+}
+
+func (ChatMediaRow) TableName() string { return "chat_media" }

@@ -35,6 +35,10 @@ type Handlers struct {
 	HandoverService  *service.HandoverService
 	RelevanceService *service.RelevanceService
 	ShareService     *service.ShareService
+	// ChatMediaService sert les médias renvoyés par les outils MCP. Nil quand
+	// aucun magasin de pièces jointes n'est configuré : la route média répond
+	// alors 404, et l'agent ne conserve aucun média (cf. ChatMediaHandler).
+	ChatMediaService *service.ChatMediaService
 	// MagicLinkService est nil quand l'authentification par lien envoyé par
 	// courriel n'est pas activée (magic_link.enabled) — les routes et le
 	// formulaire correspondants sont alors inexistants.

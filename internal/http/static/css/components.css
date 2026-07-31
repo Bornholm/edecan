@@ -490,6 +490,22 @@
   border: 1px solid var(--border-default);
 }
 
+/* Images insérées par l'agent dans sa réponse — typiquement une capture
+   renvoyée par un outil MCP (cf. route /chat/media/{ref}). Bornées à la bulle
+   et détachées du texte : une capture d'interface n'a rien d'une icône en
+   ligne. La hauteur maximale garde la réponse lisible, sans repousser hors de
+   l'écran le texte qui suit. */
+.edc-message__bubble img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  height: auto;
+  margin: 10px 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-base);
+}
+
 .edc-message__cursor {
   display: inline-block;
   width: 2px;

@@ -102,6 +102,11 @@ type ServerConfig struct {
 	// émises pendant les temps morts (appel d'outil long) pour qu'aucun proxy ne
 	// coupe une connexion inactive. 0 ⇒ DefaultSSEHeartbeatSeconds.
 	SSEHeartbeatSeconds int `yaml:"sse_heartbeat_seconds"`
+	// ChatMediaStore nomme l'emplacement de stockage (attachment_stores) où
+	// conserver les images renvoyées par les outils MCP, pour que l'agent
+	// puisse les afficher dans ses réponses. Laissé vide, l'agent ne conserve
+	// aucun média : il ne peut alors que décrire une image, jamais la montrer.
+	ChatMediaStore string `yaml:"chat_media_store"`
 }
 
 // IdPConfig décrit un fournisseur d'identité. Type vaut "oidc" (par défaut)

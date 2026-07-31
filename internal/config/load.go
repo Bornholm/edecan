@@ -171,6 +171,14 @@ func (c *Config) Validate() error {
 		stores[s.Name] = struct{}{}
 	}
 
+	// Une référence erronée doit échouer au démarrage : découverte au premier
+	// média renvoyé par un outil, elle passerait pour une absence d'image.
+	if c.Server.ChatMediaStore != "" {
+		if _, ok := stores[c.Server.ChatMediaStore]; !ok {
+			return fmt.Errorf("server.chat_media_store %q introuvable dans attachment_stores", c.Server.ChatMediaStore)
+		}
+	}
+
 	templates := make(map[string]struct{}, len(c.TicketTemplates))
 	for _, t := range c.TicketTemplates {
 		if t.Name == "" {

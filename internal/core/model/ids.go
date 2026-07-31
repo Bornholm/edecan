@@ -11,6 +11,7 @@ type (
 	RelevanceFlagID  uint
 	ShareID          uint
 	MagicLinkID      uint
+	MediaID          uint
 )
 
 // Identifiants des entités issues de la configuration YAML (clés stables,

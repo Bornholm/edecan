@@ -2,8 +2,10 @@ package llm
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,15 +52,35 @@ func forceAnswerInstruction(ctx context.Context) string {
 // chaque appel d'outil.
 type ChatAgent struct {
 	client llm.Client
+	// media, s'il est non nil, recueille les images et autres médias que les
+	// outils MCP renvoient, pour que l'agent puisse les montrer plutôt que
+	// seulement les mentionner (cf. storeToolMedia). Nil désactive la
+	// fonctionnalité : les médias sont alors laissés de côté, comme avant.
+	media port.ToolMediaStore
 
 	mu             sync.Mutex
 	toolsBySession map[string]*sessionTools
 }
 
+// ChatAgentOption configure un aspect optionnel de l'agent.
+type ChatAgentOption func(*ChatAgent)
+
+// WithToolMediaStore branche le stockage des médias renvoyés par les outils
+// MCP. Sans lui, un outil répondant par une image ne peut que la décrire.
+func WithToolMediaStore(store port.ToolMediaStore) ChatAgentOption {
+	return func(a *ChatAgent) {
+		a.media = store
+	}
+}
+
 // NewChatAgent construit un port.ChatAgent à partir d'un llm.Client déjà
 // configuré pour le provider de l'agent (voir NewClient).
-func NewChatAgent(client llm.Client) *ChatAgent {
-	return &ChatAgent{client: client}
+func NewChatAgent(client llm.Client, funcs ...ChatAgentOption) *ChatAgent {
+	a := &ChatAgent{client: client}
+	for _, fn := range funcs {
+		fn(a)
+	}
+	return a
 }
 
 var _ port.ChatAgent = (*ChatAgent)(nil)
@@ -371,8 +393,99 @@ func (a *ChatAgent) runToolCall(ctx context.Context, out chan<- port.ChatChunk, 
 		return toolMsg, true
 	}
 
+	toolMsg = a.storeToolMedia(ctx, tc, toolMsg)
+
 	sendOrCancel(ctx, out, port.ChatChunk{Tool: &port.ToolActivity{Name: tc.Name(), Phase: port.ToolPhaseEnd, DurationMS: durationMS}})
 	return toolMsg, true
+}
+
+// storeToolMedia remplace les médias joints au résultat d'un outil par les URL
+// auxquelles ils sont désormais servis, ajoutées au texte du résultat.
+//
+// C'est ce qui rend une image *montrable* : le modèle reçoit une adresse qu'il
+// peut insérer dans sa réponse en Markdown, là où elle éclaire son propos. Les
+// octets, eux, ne sont pas renvoyés au modèle — les transmettre coûterait cher
+// pour rien avec un modèle sans vision, et le rôle « tool » ne transporte que
+// du texte chez la plupart des fournisseurs.
+//
+// Best-effort : un média qui ne peut pas être conservé est simplement laissé de
+// côté, l'agent répondant alors à partir du texte du résultat. Le message
+// d'origine est retourné tel quel s'il n'y a rien à stocker.
+func (a *ChatAgent) storeToolMedia(ctx context.Context, tc llm.ToolCall, toolMsg llm.ToolMessage) llm.ToolMessage {
+	if a.media == nil || len(toolMsg.Attachments()) == 0 {
+		return toolMsg
+	}
+
+	identity, _ := port.MCPIdentityFromContext(ctx)
+	sessionID, err := sessionIDFromIdentity(identity)
+	if err != nil {
+		slog.WarnContext(ctx, "média d'outil ignoré : session indéterminée", "name", tc.Name(), "session", identity.SessionID, "error", err)
+		return toolMsg
+	}
+
+	content := toolMsg.Content()
+
+	for _, attachment := range toolMsg.Attachments() {
+		if attachment.Type() != llm.AttachmentTypeImage {
+			// Seules les images ont un rendu naturel dans une réponse Markdown.
+			continue
+		}
+
+		data, err := base64.StdEncoding.DecodeString(attachment.Data())
+		if err != nil {
+			slog.WarnContext(ctx, "média d'outil ignoré : contenu illisible", "name", tc.Name(), "error", err)
+			continue
+		}
+
+		alt := toolMediaAlt(tc.Name())
+
+		url, err := a.media.StoreToolMedia(ctx, sessionID, tc.Name(), attachment.MimeType(), alt, data)
+		if err != nil {
+			slog.WarnContext(ctx, "média d'outil ignoré : stockage impossible", "name", tc.Name(), "error", err)
+			continue
+		}
+
+		slog.DebugContext(ctx, "média d'outil conservé", "name", tc.Name(), "mime_type", attachment.MimeType(), "url", url)
+		content += "\n" + toolMediaInstruction(alt, url)
+	}
+
+	// Les pièces jointes sont volontairement abandonnées : leur contenu vit
+	// désormais dans le store, et le texte porte l'adresse.
+	return llm.NewToolMessage(tc.ID(), llm.NewToolResult(content))
+}
+
+// sessionIDFromIdentity résout la session de chat portée par le contexte. Les
+// médias appartiennent à une session — c'est elle qui décide plus tard qui a
+// le droit de les voir — donc un contexte sans identité interdit d'en
+// conserver aucun.
+func sessionIDFromIdentity(identity port.MCPIdentity) (model.SessionID, error) {
+	if identity.SessionID == "" {
+		return 0, fmt.Errorf("aucune identité MCP dans le contexte")
+	}
+
+	v, err := strconv.ParseUint(identity.SessionID, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("identifiant de session %q inexploitable: %w", identity.SessionID, err)
+	}
+
+	return model.SessionID(v), nil
+}
+
+// toolMediaAlt propose un texte alternatif pour un média produit par toolName.
+// Le modèle reste libre de le reformuler : c'est lui qui connaît le fil de la
+// conversation, donc la légende juste.
+func toolMediaAlt(toolName string) string {
+	return "Image renvoyée par l'outil " + toolName
+}
+
+// toolMediaInstruction est la ligne ajoutée au résultat d'outil pour porter
+// l'adresse du média. Elle est explicitement impérative : sans consigne, un
+// modèle a tendance à décrire l'existence d'une image plutôt qu'à l'afficher.
+func toolMediaInstruction(alt string, url string) string {
+	return fmt.Sprintf(
+		"[Image disponible. Pour la montrer à l'utilisateur, insère exactement ce Markdown dans ta réponse, à l'endroit pertinent : ![%s](%s)]",
+		alt, url,
+	)
 }
 
 // sendOrCancel envoie chunk sur out, sauf si ctx est annulé entre-temps.

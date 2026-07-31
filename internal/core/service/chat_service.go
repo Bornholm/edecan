@@ -31,6 +31,20 @@ type ChatService struct {
 	// l'appelant (cf. auth.MatchesPattern) pour garder la primitive de
 	// correspondance hors du domaine, à l'image de Project.RoleFor.
 	matchEmail func(email, pattern string) bool
+	// media, s'il est non nil, permet de purger les médias d'une session
+	// supprimée (cf. DeleteSession).
+	media port.ChatMediaRepository
+}
+
+// ChatServiceOption configure une dépendance optionnelle du service.
+type ChatServiceOption func(*ChatService)
+
+// WithChatMedia branche le dépôt des médias produits par les outils, pour que
+// la suppression d'une session emporte les siens.
+func WithChatMedia(media port.ChatMediaRepository) ChatServiceOption {
+	return func(s *ChatService) {
+		s.media = media
+	}
 }
 
 func NewChatService(
@@ -42,8 +56,9 @@ func NewChatService(
 	chatAgents map[model.AgentID]port.ChatAgent,
 	personas model.Personas,
 	matchEmail func(email, pattern string) bool,
+	funcs ...ChatServiceOption,
 ) *ChatService {
-	return &ChatService{
+	s := &ChatService{
 		sessions:   sessions,
 		messages:   messages,
 		flags:      flags,
@@ -53,6 +68,10 @@ func NewChatService(
 		personas:   personas,
 		matchEmail: matchEmail,
 	}
+	for _, fn := range funcs {
+		fn(s)
+	}
+	return s
 }
 
 func (s *ChatService) projectAgent(projectID model.ProjectID) (model.Project, model.Agent, port.ChatAgent, error) {
@@ -123,6 +142,15 @@ func (s *ChatService) DeleteSession(ctx context.Context, sessionID model.Session
 	}
 	if err := s.flags.DeleteBySession(ctx, sessionID); err != nil {
 		return err
+	}
+	// Coupe l'accès aux médias produits par les outils de cette session : sans
+	// leur enregistrement, leur URL ne résout plus rien. Les octets, eux,
+	// restent dans le magasin de pièces jointes, qui n'expose pas de
+	// suppression (cf. port.AttachmentStore) — ils ne sont plus atteignables.
+	if s.media != nil {
+		if err := s.media.DeleteBySession(ctx, sessionID); err != nil {
+			return err
+		}
 	}
 	if err := s.sessions.Delete(ctx, sessionID); err != nil {
 		return err

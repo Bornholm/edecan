@@ -16,6 +16,13 @@ server:
   #     connexion inactive (défaut 15).
   generation_timeout_seconds: 120
   sse_heartbeat_seconds: 15
+  # Emplacement (parmi attachment_stores) où conserver les images renvoyées
+  # par les outils MCP — une capture d'écran servie par un serveur
+  # documentaire, par exemple. L'agent peut alors les insérer dans ses
+  # réponses, où elles restent visibles y compris dans une conversation
+  # partagée publiquement. Laissé vide, l'agent ne conserve aucune image : il
+  # peut la décrire, jamais la montrer.
+  chat_media_store: "local-default"
 
 # Personnalisation de l'enseigne (optionnel).
 #   title — remplace « edecán » sur la page de connexion, dans le rail, dans
