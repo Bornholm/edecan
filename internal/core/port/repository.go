@@ -50,6 +50,17 @@ type SessionRepository interface {
 type MessageRepository interface {
 	Save(ctx context.Context, m *model.Message) error
 	ListBySession(ctx context.Context, sessionID model.SessionID) ([]*model.Message, error)
+	// FindByID retourne le message id, ou (nil, nil) s'il n'existe pas. Le
+	// message porte sa SessionID : c'est à l'appelant (couche service) de
+	// vérifier qu'elle correspond bien à une session possédée par
+	// l'utilisateur avant d'exposer ou de modifier quoi que ce soit.
+	FindByID(ctx context.Context, id model.MessageID) (*model.Message, error)
+	// DeleteAfter supprime tous les messages de sessionID postérieurs à from —
+	// utilisé lors de la réédition d'un message, qui rembobine la conversation
+	// à ce point (cf. ChatService.EditUserMessage). L'ordre est celui de
+	// ListBySession (horodatage, puis identifiant pour départager les ex æquo
+	// d'un même tour d'outils) ; from lui-même est conservé.
+	DeleteAfter(ctx context.Context, sessionID model.SessionID, from *model.Message) error
 	// DeleteBySession supprime tous les messages de sessionID — utilisé lors
 	// de la suppression d'une session (cf. SessionRepository.Delete).
 	DeleteBySession(ctx context.Context, sessionID model.SessionID) error

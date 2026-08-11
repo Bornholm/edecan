@@ -42,19 +42,27 @@ func buildSessionEntries(sessions []*model.Session, activeID string) []page.Sess
 // buildMessageProps projette l'historique en bulles de conversation. Les tours
 // d'outils sont écartés : ils sont persistés pour la mémoire de l'agent, pas
 // pour être lus (un message d'appels n'a d'ailleurs aucun contenu à afficher).
-func buildMessageProps(ctx context.Context, messages []*model.Message, authorName string) []component.ChatMessageProps {
+//
+// editable ouvre l'action « Modifier » sur les messages de l'utilisateur — elle
+// rembobine la conversation, ce qui est refusé sur une session déjà convertie
+// en ticket (cf. ChatService.EditUserMessage, qui reste l'autorité).
+func buildMessageProps(ctx context.Context, messages []*model.Message, authorName, slug, sessionID string, editable bool) []component.ChatMessageProps {
 	props := make([]component.ChatMessageProps, 0, len(messages))
 	for _, m := range messages {
 		if m.IsToolTurn() {
 			continue
 		}
-		props = append(props, component.ChatMessageProps{
+		p := component.ChatMessageProps{
 			Role:       string(m.Role),
 			Content:    m.Content,
 			Reasoning:  m.Reasoning,
 			Timestamp:  formatTime(ctx, m.CreatedAt),
 			AuthorName: authorName,
-		})
+		}
+		if editable && m.Role == model.MessageRoleUser {
+			p.Href = messageHref(slug, sessionID, m.ID)
+		}
+		props = append(props, p)
 	}
 	return props
 }
@@ -226,7 +234,7 @@ func (h *Handlers) SessionView(w http.ResponseWriter, r *http.Request) {
 		HasHomepage:       h.hasHomepage(project, user),
 		ActiveTicketCount: activeTicketCount,
 		CurrentSession:    &current,
-		Messages:          buildMessageProps(ctx, messages, user.DisplayName),
+		Messages:          buildMessageProps(ctx, messages, user.DisplayName, slug, sessionIDStr, current.TicketRef == ""),
 		AlreadyFlagged:    flagged,
 	}))
 }
@@ -311,6 +319,27 @@ func writeStreamStatus(w http.ResponseWriter, flusher http.Flusher, r *http.Requ
 	writeSSE(w, flusher, "status", buf.String())
 }
 
+// writeStreamStopped remplace la zone de statut par la mention discrète d'une
+// génération interrompue à la demande (event « status ») — elle survit à la
+// fermeture du flux, contrairement au statut d'activité qui est effacé.
+func writeStreamStopped(w http.ResponseWriter, flusher http.Flusher, r *http.Request, text string) {
+	var buf bytes.Buffer
+	if err := page.AssistantStreamStopped(text).Render(r.Context(), &buf); err != nil {
+		return
+	}
+	writeSSE(w, flusher, "status", buf.String())
+}
+
+// writeStreamDiscarded vide la zone de bulle (event « message ») lorsqu'une
+// génération est arrêtée avant d'avoir produit quoi que ce soit.
+func writeStreamDiscarded(w http.ResponseWriter, flusher http.Flusher, r *http.Request) {
+	var buf bytes.Buffer
+	if err := page.AssistantStreamDiscarded().Render(r.Context(), &buf); err != nil {
+		return
+	}
+	writeSSE(w, flusher, "message", buf.String())
+}
+
 // writeStreamError remplace la bulle assistant par un encart d'erreur
 // actionnable (event « error » — même cible que « message ») portant un bouton
 // « Réessayer ».
@@ -373,6 +402,15 @@ func (h *Handlers) StreamReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Propriété vérifiée avant toute chose : l'inscription au registre
+	// ci-dessous supplante la génération en cours de la session, il ne faut donc
+	// pas qu'un tiers puisse l'atteindre — StreamAssistantReply revérifie de
+	// toute façon (SPEC §Sécurité).
+	if _, err := h.ChatService.GetSession(reqCtx, sessionID, user.ID); err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, i18n.T(reqCtx, "chat.streaming_unsupported"), http.StatusInternalServerError)
@@ -388,6 +426,13 @@ func (h *Handlers) StreamReply(w http.ResponseWriter, r *http.Request) {
 	// goroutine productrice de StreamAssistantReply est bien libérée.
 	ctx, cancel := context.WithTimeout(reqCtx, h.StreamGenerationTimeout)
 	defer cancel()
+
+	// Inscription au registre : c'est ce qui rend la génération interruptible
+	// depuis une autre requête (cf. StopReply). Elle précède l'appel au service,
+	// qui peut être long avant le premier fragment (résumé de contexte, premier
+	// appel d'outil) — l'arrêt doit rester possible pendant ce temps.
+	stream := h.generations.begin(sessionID, cancel)
+	defer h.generations.end(sessionID, stream)
 
 	chunks, err := h.ChatService.StreamAssistantReply(ctx, sessionID, user)
 	if err != nil {
@@ -462,6 +507,27 @@ loop:
 		return
 	}
 
+	// Arrêt demandé par l'utilisateur : l'annulation n'est pas un échec. Ce qui
+	// a déjà été produit est conservé — c'est tout l'intérêt du bouton, par
+	// rapport à une simple fermeture du flux côté navigateur. Le contexte de
+	// génération étant annulé, la persistance se fait sur un contexte détaché.
+	if stream.stoppedByUser() {
+		writeStreamStopped(w, flusher, r, i18n.T(ctx, "stream.stopped"))
+		if content.Len() > 0 {
+			persistCtx := context.WithoutCancel(reqCtx)
+			if err := h.ChatService.FinalizeReply(persistCtx, sessionID, content.String(), reasoning.String(), toolTurns); err != nil {
+				h.Logger.ErrorContext(persistCtx, "persistance de la réponse interrompue", "error", err)
+			}
+			writeAssistantFragment(w, flusher, r, content.String(), reasoning.String(), tools, false)
+		} else {
+			// Rien n'a été produit : on retire la bulle en attente plutôt que de
+			// laisser des points de frappe figés sous un flux clos.
+			writeStreamDiscarded(w, flusher, r)
+		}
+		writeSSE(w, flusher, "done", "arrêté")
+		return
+	}
+
 	if fatalErr != nil {
 		h.Logger.ErrorContext(ctx, "streaming LLM interrompu", "error", fatalErr)
 		writeStreamStatus(w, flusher, r, "", false)
@@ -529,6 +595,170 @@ func (h *Handlers) RetryReply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	render(w, r, page.AssistantStreamPlaceholder(slug, sessionIDStr))
+}
+
+// StopReply interrompt la génération en cours pour la session. L'arrêt est
+// asynchrone : on annule le contexte du flux, c'est StreamReply qui conserve ce
+// qui a déjà été produit, ferme proprement le flux SSE et débloque ainsi le
+// composer côté client. Cette requête n'a donc rien à rendre.
+//
+// Ne rien trouver à arrêter n'est pas une erreur : la génération vient
+// simplement de se terminer d'elle-même entre le clic et l'arrivée de la
+// requête.
+func (h *Handlers) StopReply(w http.ResponseWriter, r *http.Request) {
+	sessionIDStr := r.PathValue("sessionID")
+	user := currentUser(r)
+	ctx := r.Context()
+
+	sessionID, err := parseSessionID(sessionIDStr)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	// Le registre est indexé par session seule : sans ce contrôle, n'importe
+	// quel utilisateur authentifié pourrait couper la génération d'un autre.
+	if _, err := h.ChatService.GetSession(ctx, sessionID, user.ID); err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+
+	h.generations.stop(sessionID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// messageHref est l'URL de base d'un message dans une session — support des
+// actions d'édition (cf. component.ChatMessageProps.Href).
+func messageHref(slug, sessionID string, messageID model.MessageID) string {
+	return fmt.Sprintf("/projects/%s/chat/%s/messages/%d", slug, sessionID, messageID)
+}
+
+// parseMessageID lit l'identifiant de message d'un segment d'URL.
+func parseMessageID(s string) (model.MessageID, error) {
+	v, err := strconv.ParseUint(s, 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	return model.MessageID(v), nil
+}
+
+// EditMessageForm remplace la bulle d'un message utilisateur par sa zone
+// d'édition (fragment htmx ciblant la bulle elle-même).
+func (h *Handlers) EditMessageForm(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	sessionIDStr := r.PathValue("sessionID")
+	user := currentUser(r)
+	ctx := r.Context()
+
+	sessionID, messageID, ok := h.messageParams(w, r)
+	if !ok {
+		return
+	}
+
+	msg, err := h.ChatService.UserMessage(ctx, sessionID, user.ID, messageID)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+
+	render(w, r, component.ChatMessageEditor(component.ChatMessageEditorProps{
+		Href:       messageHref(slug, sessionIDStr, msg.ID),
+		Content:    msg.Content,
+		AuthorName: user.DisplayName,
+	}))
+}
+
+// MessageView réaffiche un message utilisateur tel qu'il est persisté — sert
+// l'annulation d'une édition, qui restaure la bulle d'origine.
+func (h *Handlers) MessageView(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	sessionIDStr := r.PathValue("sessionID")
+	user := currentUser(r)
+	ctx := r.Context()
+
+	sessionID, messageID, ok := h.messageParams(w, r)
+	if !ok {
+		return
+	}
+
+	msg, err := h.ChatService.UserMessage(ctx, sessionID, user.ID, messageID)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+
+	render(w, r, component.ChatMessage(component.ChatMessageProps{
+		Role:       string(msg.Role),
+		Content:    msg.Content,
+		Timestamp:  formatTime(ctx, msg.CreatedAt),
+		AuthorName: user.DisplayName,
+		Href:       messageHref(slug, sessionIDStr, msg.ID),
+	}))
+}
+
+// EditMessage réécrit un message utilisateur et relance la conversation depuis
+// ce point : tout ce qui suivait est supprimé (cf.
+// ChatService.EditUserMessage), et le fragment retourné remplace l'intégralité
+// du fil par l'historique rembobiné suivi du placeholder qui rouvre aussitôt un
+// flux de génération.
+func (h *Handlers) EditMessage(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	sessionIDStr := r.PathValue("sessionID")
+	user := currentUser(r)
+	ctx := r.Context()
+
+	sessionID, messageID, ok := h.messageParams(w, r)
+	if !ok {
+		return
+	}
+
+	content := strings.TrimSpace(r.FormValue("content"))
+	if content == "" {
+		http.Error(w, i18n.T(ctx, "chat.empty_message"), http.StatusBadRequest)
+		return
+	}
+
+	// Une génération peut encore tourner sur l'historique d'avant. On la coupe
+	// ET on attend qu'elle ait fini : l'arrêt étant asynchrone, rembobiner sans
+	// attendre laisserait sa réponse s'écrire après coup, orpheline sous le
+	// message corrigé.
+	if stream := h.generations.stop(sessionID); stream != nil {
+		stream.wait(ctx)
+	}
+
+	if _, err := h.ChatService.EditUserMessage(ctx, sessionID, user.ID, messageID, content); err != nil {
+		if errors.Is(err, service.ErrSessionHasTicket) {
+			http.Error(w, i18n.T(ctx, "chat.session_has_ticket"), http.StatusConflict)
+			return
+		}
+		writeServiceError(w, r, err)
+		return
+	}
+
+	messages, err := h.ChatService.ListMessages(ctx, sessionID, user.ID)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+
+	render(w, r, page.ConversationFragment(slug, sessionIDStr,
+		buildMessageProps(ctx, messages, user.DisplayName, slug, sessionIDStr, true)))
+}
+
+// messageParams extrait le couple (session, message) de l'URL, en répondant
+// 404 sur un segment illisible.
+func (h *Handlers) messageParams(w http.ResponseWriter, r *http.Request) (model.SessionID, model.MessageID, bool) {
+	sessionID, err := parseSessionID(r.PathValue("sessionID"))
+	if err != nil {
+		http.NotFound(w, r)
+		return 0, 0, false
+	}
+	messageID, err := parseMessageID(r.PathValue("messageID"))
+	if err != nil {
+		http.NotFound(w, r)
+		return 0, 0, false
+	}
+	return sessionID, messageID, true
 }
 
 // HandoverModalHandler ouvre la fenêtre « Transformer en ticket » : affiche

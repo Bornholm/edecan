@@ -3,6 +3,7 @@ package gorm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -60,19 +61,57 @@ func (r *messageRepository) ListBySession(ctx context.Context, sessionID model.S
 
 	messages := make([]*model.Message, 0, len(rows))
 	for _, row := range rows {
-		messages = append(messages, &model.Message{
-			ID:         model.MessageID(row.ID),
-			SessionID:  model.SessionID(row.SessionID),
-			Role:       model.MessageRole(row.Role),
-			Content:    row.Content,
-			Reasoning:  row.Reasoning,
-			ToolCalls:  decodeToolCalls(ctx, row.ToolCalls),
-			ToolCallID: row.ToolCallID,
-			ToolName:   row.ToolName,
-			CreatedAt:  row.CreatedAt,
-		})
+		msg := toMessage(ctx, row)
+		messages = append(messages, &msg)
 	}
 	return messages, nil
+}
+
+// toMessage projette une ligne en entité du domaine.
+func toMessage(ctx context.Context, row MessageRow) model.Message {
+	return model.Message{
+		ID:         model.MessageID(row.ID),
+		SessionID:  model.SessionID(row.SessionID),
+		Role:       model.MessageRole(row.Role),
+		Content:    row.Content,
+		Reasoning:  row.Reasoning,
+		ToolCalls:  decodeToolCalls(ctx, row.ToolCalls),
+		ToolCallID: row.ToolCallID,
+		ToolName:   row.ToolName,
+		CreatedAt:  row.CreatedAt,
+	}
+}
+
+// FindByID retourne le message id, ou (nil, nil) s'il n'existe pas. Le
+// cloisonnement (la session porteuse appartient-elle à l'utilisateur ?) est de
+// la responsabilité de l'appelant.
+func (r *messageRepository) FindByID(ctx context.Context, id model.MessageID) (*model.Message, error) {
+	var row MessageRow
+	err := r.db.WithContext(ctx).First(&row, uint(id)).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lecture du message %d: %w", id, err)
+	}
+	msg := toMessage(ctx, row)
+	return &msg, nil
+}
+
+// DeleteAfter supprime les messages de sessionID postérieurs à from, dans
+// l'ordre de ListBySession : l'horodatage départagé par l'identifiant. Sans ce
+// départage, les messages d'un même tour d'outils — écrits d'affilée, donc
+// souvent au même horodatage — survivraient au rembobinage et laisseraient un
+// appel d'outil sans son résultat dans le contexte du LLM.
+func (r *messageRepository) DeleteAfter(ctx context.Context, sessionID model.SessionID, from *model.Message) error {
+	err := r.db.WithContext(ctx).
+		Where("session_id = ?", uint(sessionID)).
+		Where("created_at > ? OR (created_at = ? AND id > ?)", from.CreatedAt, from.CreatedAt, uint(from.ID)).
+		Delete(&MessageRow{}).Error
+	if err != nil {
+		return fmt.Errorf("suppression des messages postérieurs à %d: %w", from.ID, err)
+	}
+	return nil
 }
 
 // encodeToolCalls sérialise les appels d'outils d'un message. Un échec de

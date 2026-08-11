@@ -195,6 +195,67 @@ func (s *ChatService) PostUserMessage(ctx context.Context, sessionID model.Sessi
 	return msg, nil
 }
 
+// UserMessage retourne le message messageID s'il appartient à une session de
+// userID et qu'il émane bien de l'utilisateur — seul un message d'utilisateur
+// est rééditable. Tout autre cas est indiscernable d'une ressource absente
+// (ErrNotFound) : un identifiant de message d'une autre session ne doit rien
+// révéler (SPEC §Sécurité).
+func (s *ChatService) UserMessage(ctx context.Context, sessionID model.SessionID, userID model.UserID, messageID model.MessageID) (*model.Message, error) {
+	if _, err := getOwnedSession(ctx, s.sessions, sessionID, userID); err != nil {
+		return nil, err
+	}
+	msg, err := s.messages.FindByID(ctx, messageID)
+	if err != nil {
+		return nil, err
+	}
+	if msg == nil || msg.SessionID != sessionID || msg.Role != model.MessageRoleUser {
+		return nil, ErrNotFound
+	}
+	return msg, nil
+}
+
+// EditUserMessage réécrit un message de l'utilisateur et rembobine la
+// conversation à ce point : tout ce qui le suivait (réponses de l'agent, tours
+// d'outils, résumés, messages ultérieurs) est supprimé, de sorte que la
+// génération relancée reparte d'un historique cohérent avec le message corrigé.
+//
+// Une session déjà convertie en ticket est refusée (ErrSessionHasTicket) : sa
+// conversation fait partie du fil d'audit du ticket, la réécrire la
+// désolidariserait de ce qui a été rapporté — même raison que
+// DeleteSession.
+func (s *ChatService) EditUserMessage(ctx context.Context, sessionID model.SessionID, userID model.UserID, messageID model.MessageID, content string) (*model.Message, error) {
+	sess, err := getOwnedSession(ctx, s.sessions, sessionID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if sess.HasBeenConvertedToTicket() {
+		return nil, ErrSessionHasTicket
+	}
+
+	msg, err := s.UserMessage(ctx, sessionID, userID, messageID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Ordre voulu : la troncature d'abord, la réécriture ensuite. L'inverse
+	// laisserait, en cas d'échec de la suppression, un message modifié suivi des
+	// réponses à sa version précédente.
+	if err := s.messages.DeleteAfter(ctx, sessionID, msg); err != nil {
+		return nil, err
+	}
+
+	msg.Content = content
+	if err := s.messages.Save(ctx, msg); err != nil {
+		return nil, err
+	}
+
+	sess.UpdatedAt = time.Now()
+	if err := s.sessions.Save(ctx, sess); err != nil {
+		return nil, err
+	}
+	return msg, nil
+}
+
 // llmContext retourne le contexte à transmettre au LLM : si un résumé a déjà
 // été généré, seuls le résumé et les messages postérieurs sont inclus — le
 // reste de l'historique demeure persisté et consultable, seul le prompt
@@ -293,8 +354,11 @@ func (s *ChatService) StreamAssistantReply(ctx context.Context, sessionID model.
 // (cf. port.ChatChunk.ToolTurn), persistés avant la réponse et dans leur ordre
 // d'apparition : c'est ce qui permet à l'agent de retrouver, aux tours
 // suivants, ce que ses outils ont réellement retourné. Ils ne sont enregistrés
-// qu'ici, avec la réponse : une génération interrompue ne laisse donc aucune
-// trace partielle, et le retry repart d'un historique propre.
+// qu'ici, avec la réponse : une génération qui échoue ne laisse donc aucune
+// trace partielle, et le retry repart d'un historique propre. Seul l'arrêt
+// demandé par l'utilisateur finalise malgré tout ce qui a été produit — ce
+// qu'il a lu à l'écran doit rester dans la conversation (cf.
+// handler.StreamReply).
 func (s *ChatService) FinalizeReply(ctx context.Context, sessionID model.SessionID, content, reasoning string, toolTurns []model.Message) error {
 	for i := range toolTurns {
 		turn := toolTurns[i]

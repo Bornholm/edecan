@@ -652,3 +652,64 @@
     },
   });
 })();
+
+// ── Module editor : arrêt de génération & réédition d'un message ─────────────
+//
+// Deux gestes clavier, complémentaires des boutons :
+//   - Échap pendant une génération arrête celle-ci (le bouton d'arrêt qui a
+//     remplacé l'envoi est simplement déclenché — la requête reste pilotée par
+//     htmx) ;
+//   - Échap dans une zone d'édition abandonne la correction, comme le bouton
+//     « Annuler ».
+//
+// S'y ajoute la mise au point automatique du champ d'édition à son insertion :
+// le curseur est placé en fin de texte, pour corriger la fin d'une phrase sans
+// avoir à re-cliquer.
+(function () {
+  "use strict";
+
+  function focusEditors(root) {
+    if (!root || !root.querySelectorAll) {
+      return;
+    }
+    root.querySelectorAll("[data-edc-autofocus]").forEach(function (el) {
+      el.focus();
+      if (typeof el.setSelectionRange === "function") {
+        const end = el.value.length;
+        el.setSelectionRange(end, end);
+      }
+    });
+  }
+
+  function onKeydown(evt) {
+    if (evt.key !== "Escape") {
+      return;
+    }
+    // Dans une zone d'édition : abandon de la correction, sans toucher au reste.
+    const editor = evt.target.closest && evt.target.closest(".edc-message-editor");
+    if (editor) {
+      const cancel = editor.querySelector("[hx-get]");
+      if (cancel) {
+        evt.preventDefault();
+        cancel.click();
+      }
+      return;
+    }
+    // Sinon, et seulement si une génération est en cours : arrêt.
+    const form = document.querySelector(".edc-chat__composer--busy");
+    const stop = form && form.querySelector("[data-edc-stop]");
+    if (stop) {
+      evt.preventDefault();
+      stop.click();
+    }
+  }
+
+  window.edc.register("editor", {
+    init: function () {
+      document.addEventListener("keydown", onKeydown);
+      document.body.addEventListener("htmx:afterSwap", function (evt) {
+        focusEditors(evt.target);
+      });
+    },
+  });
+})();

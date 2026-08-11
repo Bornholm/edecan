@@ -62,6 +62,11 @@ type Handlers struct {
 	// pendant les temps morts (cf. StreamReply, config.ServerConfig).
 	StreamGenerationTimeout time.Duration
 	StreamHeartbeat         time.Duration
+	// generations indexe les générations en cours par session, pour que le
+	// bouton « Arrêter » (requête distincte du flux SSE) puisse les
+	// interrompre. Non exporté et utilisable à zéro : rien à câbler côté
+	// main.go (cf. streamRegistry).
+	generations streamRegistry
 }
 
 // render écrit un templ.Component dans la réponse HTTP.

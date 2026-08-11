@@ -237,12 +237,15 @@ templ Chat(props ChatProps) {
 				</div>
 				<div class="edc-chat__composer-wrap">
 					<div class="edc-chat__composer-inner">
+						// hx-on::after-request teste la cible : les événements htmx
+						// bouillonnent, et sans ce filtre la requête du bouton d'arrêt —
+						// qui vit dans ce formulaire — viderait la saisie en cours.
 						<form
 							class="edc-chat__composer"
 							hx-post={ string(templ.SafeURL(sessionHref(props.ProjectSlug, props.CurrentSession.ID) + "/messages")) }
 							hx-target="#messages"
 							hx-swap="beforeend"
-							hx-on::after-request="this.reset()"
+							hx-on::after-request="if (event.target === this) this.reset()"
 						>
 							// Le placeholder court est celui du mobile ; app.js (module
 							// composer) lui substitue data-edc-placeholder-wide sur les
@@ -262,6 +265,25 @@ templ Chat(props ChatProps) {
 							<button type="submit" class="edc-chat__composer-send" aria-label={ i18n.T(ctx, "chat.send") }>
 								<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 									<path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path>
+								</svg>
+							</button>
+							// Bouton d'arrêt, substitué au bouton d'envoi pendant la
+							// génération (bascule en CSS sur .edc-chat__composer--busy, posée
+							// par app.js module composer). Il prend la place de l'envoi
+							// plutôt que de s'y ajouter : les deux ne sont jamais pertinents
+							// en même temps. La requête n'attend aucun contenu en retour —
+							// c'est le flux SSE qui se referme et débloque le composer.
+							<button
+								type="button"
+								class="edc-chat__composer-stop"
+								data-edc-stop
+								hx-post={ string(templ.SafeURL(sessionHref(props.ProjectSlug, props.CurrentSession.ID) + "/stop")) }
+								hx-swap="none"
+								aria-label={ i18n.T(ctx, "chat.stop") }
+								title={ i18n.T(ctx, "chat.stop") }
+							>
+								<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+									<rect x="6" y="6" width="12" height="12" rx="2"></rect>
 								</svg>
 							</button>
 						</form>
@@ -325,6 +347,40 @@ templ AssistantStreamStatus(text string, timed bool) {
 		// terminée. Ce span sans contenu écrase bien le statut précédent.
 		<span class="edc-stream-status__cleared" aria-hidden="true"></span>
 	}
+}
+
+// AssistantStreamStopped rend la mention d'une génération interrompue à la
+// demande de l'utilisateur, dans la zone de statut (event SSE « status »).
+// Contrairement à un statut d'activité, elle n'est pas suivie d'un effacement :
+// elle reste sous la réponse tronquée pour expliquer pourquoi celle-ci s'arrête
+// là. Pas de spinner — plus rien n'est en cours.
+templ AssistantStreamStopped(text string) {
+	<span class="edc-stream-status__text">
+		<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+			<rect x="6" y="6" width="12" height="12" rx="2"></rect>
+		</svg>
+		<span>{ text }</span>
+	</span>
+}
+
+// AssistantStreamDiscarded vide la zone de bulle (event SSE « message ») quand
+// une génération est arrêtée avant d'avoir produit le moindre contenu : sans
+// cela, les points de frappe resteraient figés sous un flux déjà clos. Comme
+// pour AssistantStreamStatus, on émet un marqueur invisible plutôt qu'une
+// charge utile vide, qu'EventSource ne délivre pas de façon fiable.
+templ AssistantStreamDiscarded() {
+	<span class="edc-stream-discarded" aria-hidden="true"></span>
+}
+
+// ConversationFragment rend l'intégralité du fil d'une session suivie du
+// placeholder de génération — réponse à la réédition d'un message, qui
+// rembobine la conversation puis relance aussitôt l'agent
+// (cf. handler.EditMessage). Il remplace le contenu de #messages.
+templ ConversationFragment(projectSlug, sessionID string, messages []component.ChatMessageProps) {
+	for _, m := range messages {
+		@component.ChatMessage(m)
+	}
+	@AssistantStreamPlaceholder(projectSlug, sessionID)
 }
 
 // AssistantStreamError remplace la bulle assistant par un encart d'erreur

@@ -24,6 +24,12 @@ type ChatMessageProps struct {
 	// ce message — retour visuel éphémère (non persisté), affiché au-dessus de
 	// la bulle de réponse (cf. handler.StreamReply).
 	Tools []string
+	// Href est l'URL du message (/projects/…/chat/…/messages/N). Non vide, elle
+	// ouvre l'action « Modifier » : le message est rééditable, ce qui rembobine
+	// la conversation à ce point. Vide pour tout message non rééditable —
+	// réponse de l'agent, message d'une session convertie en ticket,
+	// conversation partagée publiquement.
+	Href string
 }
 
 func (p ChatMessageProps) isUser() bool {
@@ -169,9 +175,85 @@ templ ChatMessage(props ChatMessageProps) {
 							</svg>
 							<span class="edc-message__action-text" aria-live="polite">{ i18n.T(ctx, "common.copy") }</span>
 						</button>
+						if props.Href != "" {
+							// Éditer remplace la bulle par sa zone de saisie ; c'est la
+							// soumission de celle-ci qui rembobine la conversation.
+							<button
+								type="button"
+								class="edc-message__action"
+								hx-get={ string(templ.SafeURL(props.Href + "/edit")) }
+								hx-target="closest .edc-message"
+								hx-swap="outerHTML"
+								aria-label={ i18n.T(ctx, "chat.edit_message") }
+							>
+								<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
+									<path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+								</svg>
+								<span class="edc-message__action-text">{ i18n.T(ctx, "common.edit") }</span>
+							</button>
+						}
 					</div>
 				}
 			</div>
 		</div>
 	}
+}
+
+// ChatMessageEditorProps configure ChatMessageEditor.
+type ChatMessageEditorProps struct {
+	// Href est l'URL du message édité (/projects/…/chat/…/messages/N) :
+	// la soumission y ajoute « /edit », l'annulation la relit telle quelle pour
+	// restaurer la bulle d'origine.
+	Href       string
+	Content    string
+	AuthorName string
+}
+
+// ChatMessageEditor remplace la bulle d'un message utilisateur par sa zone
+// d'édition. La soumission rembobine la conversation à ce message et relance la
+// génération (cf. handler.EditMessage) : elle remplace donc tout le fil, d'où
+// le ciblage de #messages plutôt que de la bulle.
+//
+// L'ensemble conserve la structure d'un .edc-message : le swap htmx qui a
+// amené ce fragment a remplacé la bulle en place, et l'annulation refait le
+// chemin inverse.
+templ ChatMessageEditor(props ChatMessageEditorProps) {
+	<div class="edc-message edc-message--user edc-message--editing">
+		<div class="edc-message__avatar" style={ "background:" + avatarColor(props.AuthorName) + "22;border-color:" + avatarColor(props.AuthorName) + "44;color:" + avatarColor(props.AuthorName) }>
+			{ initials(props.AuthorName) }
+		</div>
+		<div class="edc-message__col">
+			<form
+				class="edc-message-editor"
+				hx-post={ string(templ.SafeURL(props.Href + "/edit")) }
+				hx-target="#messages"
+				hx-swap="innerHTML"
+			>
+				<textarea
+					class="edc-message-editor__input"
+					name="content"
+					rows="3"
+					required
+					data-edc-autofocus
+					aria-label={ i18n.T(ctx, "chat.edit_message") }
+				>{ props.Content }</textarea>
+				<div class="edc-message-editor__actions">
+					<span class="edc-message-editor__hint">{ i18n.T(ctx, "chat.edit_hint") }</span>
+					<button
+						type="button"
+						class="edc-btn edc-btn--ghost edc-btn--sm"
+						hx-get={ string(templ.SafeURL(props.Href)) }
+						hx-target="closest .edc-message"
+						hx-swap="outerHTML"
+					>
+						{ i18n.T(ctx, "common.cancel") }
+					</button>
+					<button type="submit" class="edc-btn edc-btn--primary edc-btn--sm">
+						{ i18n.T(ctx, "chat.edit_submit") }
+					</button>
+				</div>
+			</form>
+		</div>
+	</div>
 }
