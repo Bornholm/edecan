@@ -53,11 +53,12 @@ func buildMessageProps(ctx context.Context, messages []*model.Message, authorNam
 			continue
 		}
 		p := component.ChatMessageProps{
-			Role:       string(m.Role),
-			Content:    m.Content,
-			Reasoning:  m.Reasoning,
-			Timestamp:  formatTime(ctx, m.CreatedAt),
-			AuthorName: authorName,
+			Role:        string(m.Role),
+			Content:     m.Content,
+			Reasoning:   m.Reasoning,
+			Timestamp:   formatTime(ctx, m.CreatedAt),
+			AuthorName:  authorName,
+			Attachments: attachmentChips(m.Attachments),
 		}
 		if editable && m.Role == model.MessageRoleUser {
 			p.Href = messageHref(slug, sessionID, m.ID)
@@ -233,6 +234,7 @@ func (h *Handlers) SessionView(w http.ResponseWriter, r *http.Request) {
 		HasTickets:        project.HasTicketBackend(),
 		HasHomepage:       h.hasHomepage(project, user),
 		ActiveTicketCount: activeTicketCount,
+		CanAttach:         h.ChatService.AttachmentsEnabled(),
 		CurrentSession:    &current,
 		Messages:          buildMessageProps(ctx, messages, user.DisplayName, slug, sessionIDStr, current.TicketRef == ""),
 		AlreadyFlagged:    flagged,
@@ -254,24 +256,50 @@ func (h *Handlers) PostMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Le composer envoie en multipart dès qu'il peut porter des fichiers ; une
+	// requête ordinaire (urlencoded) traverse la même lecture sans dommage,
+	// ParseMultipartForm retombant alors sur le corps de formulaire classique.
+	files, cleanup, err := h.formAttachments(w, r)
+	if err != nil {
+		writeChatNotice(w, r, i18n.T(ctx, "chat.upload_too_large"))
+		return
+	}
+	defer cleanup()
+
 	content := strings.TrimSpace(r.FormValue("content"))
-	if content == "" {
+	// Un envoi réduit à des fichiers est légitime — « voici la capture » se
+	// passe de commentaire. Seul un message vide de tout est refusé.
+	if content == "" && len(files) == 0 {
 		http.Error(w, i18n.T(ctx, "chat.empty_message"), http.StatusBadRequest)
 		return
 	}
 
-	msg, err := h.ChatService.PostUserMessage(ctx, sessionID, user.ID, content)
+	msg, err := h.ChatService.PostUserMessage(ctx, sessionID, user.ID, content, files...)
 	if err != nil {
+		if errors.Is(err, service.ErrAttachmentsUnavailable) {
+			writeChatNotice(w, r, i18n.T(ctx, "chat.attachments_unavailable"))
+			return
+		}
 		writeServiceError(w, r, err)
 		return
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	userProps := component.ChatMessageProps{
-		Role:       "user",
-		Content:    msg.Content,
-		Timestamp:  formatTime(ctx, msg.CreatedAt),
-		AuthorName: user.DisplayName,
+		Role:        "user",
+		Content:     msg.Content,
+		Timestamp:   formatTime(ctx, msg.CreatedAt),
+		AuthorName:  user.DisplayName,
+		Attachments: attachmentChips(msg.Attachments),
+		// Le message tout juste envoyé est rééditable comme les autres : sans
+		// cela, l'action n'apparaîtrait qu'au rechargement de la page — alors
+		// que c'est précisément là qu'une faute de frappe se remarque.
+		Href: messageHref(slug, sessionIDStr, msg.ID),
+	}
+	// Sauf en session déjà convertie en ticket, où la réédition est refusée
+	// (cf. ChatService.EditUserMessage).
+	if sess, err := h.ChatService.GetSession(ctx, sessionID, user.ID); err == nil && sess.HasBeenConvertedToTicket() {
+		userProps.Href = ""
 	}
 	if err := component.ChatMessage(userProps).Render(ctx, w); err != nil {
 		h.Logger.ErrorContext(ctx, "rendu du message", "error", err)
@@ -280,6 +308,19 @@ func (h *Handlers) PostMessage(w http.ResponseWriter, r *http.Request) {
 	if err := page.AssistantStreamPlaceholder(slug, sessionIDStr).Render(ctx, w); err != nil {
 		h.Logger.ErrorContext(ctx, "rendu du placeholder de streaming", "error", err)
 	}
+}
+
+// writeChatNotice insère un encart d'information dans le fil, à la place du
+// message qui n'a pas pu être envoyé.
+//
+// Le statut reste 200 : la cible du composer est le fil lui-même, et htmx
+// n'insère rien sur une réponse d'erreur — un refus signalé par un code HTTP
+// seul serait donc parfaitement invisible pour l'utilisateur, qui verrait sa
+// saisie disparaître sans explication. Les refus d'autorisation, eux, gardent
+// leur code : ils ne visent pas un utilisateur légitime.
+func writeChatNotice(w http.ResponseWriter, r *http.Request, message string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	render(w, r, page.ChatNotice(message))
 }
 
 func writeSSE(w http.ResponseWriter, flusher http.Flusher, event, data string) {
@@ -883,7 +924,65 @@ func (h *Handlers) HandoverSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.attachSessionFiles(r, slug, sessionID, ticket.Ref, user)
+
 	w.Header().Set("HX-Redirect", fmt.Sprintf("/projects/%s/tickets/%s", slug, ticket.Ref))
+}
+
+// attachSessionFiles rattache au ticket issu du handover les fichiers joints à
+// la conversation, puis en insère les liens dans le corps — même déroulé que la
+// création directe (cf. CreateTicket) : le backend n'accepte une pièce jointe
+// qu'une fois le ticket créé.
+//
+// Aucun échec n'est fatal : le ticket existe et porte déjà le récit de la
+// conversation. Une pièce jointe manquante est journalisée et le demandeur peut
+// la redéposer en commentaire, alors qu'échouer ici lui ferait perdre le ticket
+// qu'il vient de valider.
+//
+// Le rôle passé est celui d'un demandeur ordinaire : l'autorisation porte sur le
+// ticket, dont il est le déclarant (cf. TicketService.authorize).
+func (h *Handlers) attachSessionFiles(r *http.Request, slug string, sessionID model.SessionID, ref model.TicketRef, user *model.User) {
+	ctx := r.Context()
+	if h.AttachmentService == nil {
+		return
+	}
+
+	project, ok := h.Registry.ProjectByID[model.ProjectID(slug)]
+	if !ok {
+		return
+	}
+
+	files, err := h.AttachmentService.ListBySession(ctx, sessionID, user.ID)
+	if err != nil {
+		h.Logger.ErrorContext(ctx, "lecture des pièces jointes de la session", "session_id", sessionID, "error", err)
+		return
+	}
+
+	links := make([]string, 0, len(files))
+	for _, f := range files {
+		content, _, err := h.AttachmentService.Open(ctx, f.Ref, user)
+		if err != nil {
+			h.Logger.ErrorContext(ctx, "ouverture d'une pièce jointe pour le ticket", "ref", f.Ref, "error", err)
+			continue
+		}
+		attachment, err := h.TicketService.UploadAttachment(ctx, project.ID, user, model.RoleUser, ref, f.Filename, content)
+		content.Close()
+		if err != nil {
+			h.Logger.ErrorContext(ctx, "téléversement d'une pièce jointe de conversation", "ticket_ref", ref, "error", err)
+			continue
+		}
+		links = append(links, i18n.T(ctx, "tickets.attachment_link",
+			"Name", attachment.Name,
+			"Href", fmt.Sprintf("/projects/%s/tickets/%s/attachments/%s", slug, ref, attachment.ID),
+			"Size", formatFileSize(attachment.Size)))
+	}
+
+	if len(links) == 0 {
+		return
+	}
+	if err := h.TicketService.AppendAttachmentLinks(ctx, project.ID, user, model.RoleUser, ref, links); err != nil {
+		h.Logger.ErrorContext(ctx, "insertion des liens de pièces jointes de conversation", "ticket_ref", ref, "error", err)
+	}
 }
 
 // RelevanceFlagHandler persiste le signalement manuel « Cet échange m'a

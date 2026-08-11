@@ -39,6 +39,11 @@ type Handlers struct {
 	// aucun magasin de pièces jointes n'est configuré : la route média répond
 	// alors 404, et l'agent ne conserve aucun média (cf. ChatMediaHandler).
 	ChatMediaService *service.ChatMediaService
+	// AttachmentService sert les fichiers joints par les utilisateurs à leurs
+	// messages. Nil quand aucun magasin de pièces jointes n'est configuré : la
+	// route correspondante répond alors 404 et le composer n'offre pas de
+	// sélection de fichiers (cf. ChatAttachmentHandler).
+	AttachmentService *service.AttachmentService
 	// MagicLinkService est nil quand l'authentification par lien envoyé par
 	// courriel n'est pas activée (magic_link.enabled) — les routes et le
 	// formulaire correspondants sont alors inexistants.

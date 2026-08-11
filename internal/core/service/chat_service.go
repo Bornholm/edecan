@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"time"
 
@@ -34,6 +35,35 @@ type ChatService struct {
 	// media, s'il est non nil, permet de purger les médias d'une session
 	// supprimée (cf. DeleteSession).
 	media port.ChatMediaRepository
+	// attachments et attachmentStore, s'ils sont non nil, activent les fichiers
+	// joints aux messages : le premier porte leurs métadonnées, le second leur
+	// contenu. Laissés nil (aucun magasin configuré), l'envoi de fichiers est
+	// refusé et rien n'est proposé côté interface (cf. AttachmentsEnabled).
+	attachments     port.MessageAttachmentRepository
+	attachmentStore port.AttachmentStore
+}
+
+// Bornes du contenu de pièce jointe transmis au modèle. Au-delà, seule
+// l'existence du fichier lui est signalée — il reste joint au ticket lors d'un
+// handover, où un humain pourra l'ouvrir.
+//
+// Les deux valeurs diffèrent parce que le coût diffère : une image est encodée
+// en base64 (environ un tiers de volume en plus) et consommée d'un bloc, alors
+// qu'un fichier texte entre directement dans le prompt, où quelques centaines
+// de kilo-octets suffisent déjà à saturer la fenêtre de contexte de la plupart
+// des modèles.
+const (
+	maxImageContextBytes = 4 << 20   // 4 Mio
+	maxTextContextBytes  = 256 << 10 // 256 Kio
+)
+
+// NewAttachment décrit un fichier soumis avec un message. Content est lu une
+// seule fois, au moment du stockage ; l'appelant reste responsable de sa
+// fermeture éventuelle.
+type NewAttachment struct {
+	Filename string
+	MimeType string
+	Content  io.Reader
 }
 
 // ChatServiceOption configure une dépendance optionnelle du service.
@@ -44,6 +74,19 @@ type ChatServiceOption func(*ChatService)
 func WithChatMedia(media port.ChatMediaRepository) ChatServiceOption {
 	return func(s *ChatService) {
 		s.media = media
+	}
+}
+
+// WithAttachments active les fichiers joints aux messages : repo porte leurs
+// métadonnées, store leur contenu. Les deux vont de pair — sans magasin, une
+// pièce jointe n'aurait pas d'octets à référencer.
+func WithAttachments(repo port.MessageAttachmentRepository, store port.AttachmentStore) ChatServiceOption {
+	return func(s *ChatService) {
+		if repo == nil || store == nil {
+			return
+		}
+		s.attachments = repo
+		s.attachmentStore = store
 	}
 }
 
@@ -137,6 +180,15 @@ func (s *ChatService) DeleteSession(ctx context.Context, sessionID model.Session
 		return ErrSessionHasTicket
 	}
 
+	// Les pièces jointes partent avec les messages qui les portaient. Comme pour
+	// les médias d'outils, seul leur enregistrement disparaît : les octets
+	// restent dans le magasin, qui n'expose pas de suppression, mais plus
+	// aucune URL ne les atteint.
+	if s.attachments != nil {
+		if err := s.attachments.DeleteBySession(ctx, sessionID); err != nil {
+			return err
+		}
+	}
 	if err := s.messages.DeleteBySession(ctx, sessionID); err != nil {
 		return err
 	}
@@ -172,15 +224,39 @@ func (s *ChatService) ListMessages(ctx context.Context, sessionID model.SessionI
 	if _, err := getOwnedSession(ctx, s.sessions, sessionID, userID); err != nil {
 		return nil, err
 	}
-	return s.messages.ListBySession(ctx, sessionID)
+	messages, err := s.messages.ListBySession(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.hydrateAttachments(ctx, messages); err != nil {
+		return nil, err
+	}
+	return messages, nil
 }
 
-// PostUserMessage persiste un message User et touche la session
-// (SPEC §Chat, point 7).
-func (s *ChatService) PostUserMessage(ctx context.Context, sessionID model.SessionID, userID model.UserID, content string) (*model.Message, error) {
+// AttachmentsEnabled indique que les fichiers joints sont disponibles — faux
+// tant qu'aucun magasin n'est configuré. L'interface s'y conforme (pas de
+// bouton de sélection), et PostUserMessage refuse de toute façon les fichiers
+// dans ce cas : c'est cette méthode qui reste l'autorité.
+func (s *ChatService) AttachmentsEnabled() bool {
+	return s.attachments != nil && s.attachmentStore != nil
+}
+
+// PostUserMessage persiste un message User, ses éventuelles pièces jointes, et
+// touche la session (SPEC §Chat, point 7).
+//
+// Les fichiers sont stockés après le message : ils portent son identifiant, qui
+// n'existe qu'une fois celui-ci enregistré. Un fichier qui échoue à être stocké
+// ne fait pas échouer l'envoi — perdre une pièce jointe est moins grave que
+// perdre la question posée —, mais l'erreur est journalisée et le message
+// retourné ne le référence pas.
+func (s *ChatService) PostUserMessage(ctx context.Context, sessionID model.SessionID, userID model.UserID, content string, files ...NewAttachment) (*model.Message, error) {
 	sess, err := getOwnedSession(ctx, s.sessions, sessionID, userID)
 	if err != nil {
 		return nil, err
+	}
+	if len(files) > 0 && !s.AttachmentsEnabled() {
+		return nil, ErrAttachmentsUnavailable
 	}
 
 	msg := &model.Message{SessionID: sessionID, Role: model.MessageRoleUser, Content: content, CreatedAt: time.Now()}
@@ -188,11 +264,75 @@ func (s *ChatService) PostUserMessage(ctx context.Context, sessionID model.Sessi
 		return nil, err
 	}
 
+	msg.Attachments = s.storeAttachments(ctx, msg, files)
+
 	sess.UpdatedAt = time.Now()
 	if err := s.sessions.Save(ctx, sess); err != nil {
 		return nil, err
 	}
 	return msg, nil
+}
+
+// storeAttachments persiste le contenu puis les métadonnées de chaque fichier
+// joint à msg, et retourne ceux qui ont abouti.
+func (s *ChatService) storeAttachments(ctx context.Context, msg *model.Message, files []NewAttachment) []model.MessageAttachment {
+	stored := make([]model.MessageAttachment, 0, len(files))
+	for _, f := range files {
+		ref, filename, size, err := s.attachmentStore.Save(ctx, f.Filename, f.Content)
+		if err != nil {
+			slog.ErrorContext(ctx, "stockage d'une pièce jointe", "session_id", msg.SessionID, "filename", f.Filename, "error", err)
+			continue
+		}
+
+		a := model.MessageAttachment{
+			MessageID: msg.ID,
+			SessionID: msg.SessionID,
+			Ref:       model.AttachmentRef(ref),
+			Filename:  filename,
+			MimeType:  f.MimeType,
+			Size:      size,
+			CreatedAt: time.Now(),
+		}
+		if err := s.attachments.Save(ctx, &a); err != nil {
+			// Les octets sont écrits mais rien ne les référence : ils deviennent
+			// inatteignables, comme lors de la suppression d'une session (le
+			// magasin n'expose pas de suppression, cf. port.AttachmentStore).
+			slog.ErrorContext(ctx, "enregistrement d'une pièce jointe", "session_id", msg.SessionID, "filename", filename, "error", err)
+			continue
+		}
+		stored = append(stored, a)
+	}
+	return stored
+}
+
+// hydrateAttachments rattache à chaque message ses pièces jointes, en une seule
+// requête pour tout le fil. Sans magasin configuré, ne fait rien : les messages
+// gardent leur liste vide.
+func (s *ChatService) hydrateAttachments(ctx context.Context, messages []*model.Message) error {
+	if !s.AttachmentsEnabled() || len(messages) == 0 {
+		return nil
+	}
+
+	ids := make([]model.MessageID, 0, len(messages))
+	for _, m := range messages {
+		ids = append(ids, m.ID)
+	}
+	found, err := s.attachments.ListByMessages(ctx, ids)
+	if err != nil {
+		return err
+	}
+	if len(found) == 0 {
+		return nil
+	}
+
+	byMessage := make(map[model.MessageID][]model.MessageAttachment, len(found))
+	for _, a := range found {
+		byMessage[a.MessageID] = append(byMessage[a.MessageID], *a)
+	}
+	for _, m := range messages {
+		m.Attachments = byMessage[m.ID]
+	}
+	return nil
 }
 
 // UserMessage retourne le message messageID s'il appartient à une session de
@@ -240,6 +380,9 @@ func (s *ChatService) EditUserMessage(ctx context.Context, sessionID model.Sessi
 	// Ordre voulu : la troncature d'abord, la réécriture ensuite. L'inverse
 	// laisserait, en cas d'échec de la suppression, un message modifié suivi des
 	// réponses à sa version précédente.
+	if err := s.deleteAttachmentsAfter(ctx, sessionID, msg); err != nil {
+		return nil, err
+	}
 	if err := s.messages.DeleteAfter(ctx, sessionID, msg); err != nil {
 		return nil, err
 	}
@@ -254,6 +397,37 @@ func (s *ChatService) EditUserMessage(ctx context.Context, sessionID model.Sessi
 		return nil, err
 	}
 	return msg, nil
+}
+
+// deleteAttachmentsAfter supprime les pièces jointes des messages postérieurs à
+// from — pendant du rembobinage opéré sur les messages eux-mêmes.
+//
+// Les messages à purger sont déterminés en Go, sur la liste déjà triée par le
+// repository, plutôt qu'en réimplémentant en SQL le critère d'ordre de
+// MessageRepository.DeleteAfter : deux expressions du même ordre finiraient par
+// diverger, et une pièce jointe orpheline resterait accessible par son URL alors
+// que son message n'existe plus.
+func (s *ChatService) deleteAttachmentsAfter(ctx context.Context, sessionID model.SessionID, from *model.Message) error {
+	if !s.AttachmentsEnabled() {
+		return nil
+	}
+
+	all, err := s.messages.ListBySession(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	obsolete := make([]model.MessageID, 0, len(all))
+	seen := false
+	for _, m := range all {
+		if seen {
+			obsolete = append(obsolete, m.ID)
+			continue
+		}
+		if m.ID == from.ID {
+			seen = true
+		}
+	}
+	return s.attachments.DeleteByMessages(ctx, obsolete)
 }
 
 // llmContext retourne le contexte à transmettre au LLM : si un résumé a déjà
@@ -273,15 +447,80 @@ func (s *ChatService) llmContext(ctx context.Context, sessionID model.SessionID)
 		}
 	}
 
-	history := make([]model.Message, 0, len(all))
 	start := 0
 	if lastSummary >= 0 {
 		start = lastSummary
 	}
-	for _, m := range all[start:] {
+	kept := all[start:]
+
+	// Les pièces jointes ne sont hydratées que sur cette fenêtre : le résumé a
+	// déjà écarté les échanges antérieurs, il serait absurde d'en recharger le
+	// contenu. C'est aussi ce qui borne, en pratique, le volume rechargé à
+	// chaque tour.
+	if err := s.hydrateAttachments(ctx, kept); err != nil {
+		return nil, err
+	}
+	s.loadAttachmentData(ctx, kept)
+
+	history := make([]model.Message, 0, len(kept))
+	for _, m := range kept {
 		history = append(history, *m)
 	}
 	return history, nil
+}
+
+// loadAttachmentData charge le contenu des pièces jointes que le modèle peut
+// exploiter — images et fichiers texte, dans la limite des bornes de contexte.
+// Un fichier laissé sans contenu (trop volumineux, format opaque, lecture en
+// échec) n'est pas perdu pour autant : l'agent en reçoit la mention et le
+// fichier suit la session jusqu'au ticket.
+//
+// Un échec de lecture est journalisé sans interrompre la génération : mieux
+// vaut une réponse fondée sur le seul texte qu'aucune réponse.
+func (s *ChatService) loadAttachmentData(ctx context.Context, messages []*model.Message) {
+	if !s.AttachmentsEnabled() {
+		return
+	}
+	for _, m := range messages {
+		for i := range m.Attachments {
+			a := &m.Attachments[i]
+			if !contextEligible(*a) {
+				continue
+			}
+			data, err := s.readAttachment(ctx, *a)
+			if err != nil {
+				slog.ErrorContext(ctx, "lecture d'une pièce jointe pour le contexte du modèle",
+					"session_id", m.SessionID, "ref", a.Ref, "error", err)
+				continue
+			}
+			a.Data = data
+		}
+	}
+}
+
+// contextEligible décide si le contenu d'une pièce jointe a vocation à entrer
+// dans le contexte du modèle, selon sa nature et sa taille.
+func contextEligible(a model.MessageAttachment) bool {
+	switch a.Kind() {
+	case model.AttachmentKindImage:
+		return a.Size > 0 && a.Size <= maxImageContextBytes
+	case model.AttachmentKindText:
+		return a.Size > 0 && a.Size <= maxTextContextBytes
+	default:
+		return false
+	}
+}
+
+func (s *ChatService) readAttachment(ctx context.Context, a model.MessageAttachment) ([]byte, error) {
+	content, _, err := s.attachmentStore.Open(ctx, string(a.Ref))
+	if err != nil {
+		return nil, err
+	}
+	defer content.Close()
+	// La lecture est bornée par la taille annoncée : un magasin qui retournerait
+	// davantage que ce qui a été enregistré ne doit pas pouvoir gonfler le
+	// prompt sans limite.
+	return io.ReadAll(io.LimitReader(content, a.Size))
 }
 
 // StreamAssistantReply génère, en la streamant, la réponse de l'agent pour la

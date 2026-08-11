@@ -54,6 +54,11 @@ type Message struct {
 	ToolCallID string
 	ToolName   string
 	CreatedAt  time.Time
+	// Attachments porte les fichiers joints par l'utilisateur à ce message.
+	// Elles vivent dans leur propre table et ne sont chargées que par les
+	// usages qui en ont besoin (affichage de la conversation, contexte du
+	// modèle, handover) — un Message relu sans hydratation les laisse vides.
+	Attachments []MessageAttachment
 }
 
 // IsToolTurn indique que le message fait partie de la mécanique d'appel

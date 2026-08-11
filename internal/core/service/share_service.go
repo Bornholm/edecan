@@ -24,14 +24,38 @@ type ShareService struct {
 	shares   port.ShareRepository
 	sessions port.SessionRepository
 	messages port.MessageRepository
+	// attachments, s'il est non nil, permet d'exposer dans la vue publique les
+	// fichiers joints aux messages partagés (cf. WithShareAttachments).
+	attachments port.MessageAttachmentRepository
+}
+
+// ShareServiceOption configure une dépendance optionnelle du service.
+type ShareServiceOption func(*ShareService)
+
+// WithShareAttachments expose les fichiers joints dans la vue publique.
+//
+// Ils y sont montrés parce qu'ils y sont de toute façon accessibles : la règle
+// d'accès d'une pièce jointe suit celle de sa session (cf. sessionVisibleTo),
+// comme pour les images produites par les outils. Les taire dans la page tout
+// en les servant à qui devine leur URL serait le pire des deux mondes — une
+// conversation amputée pour le lecteur, sans rien protéger de plus.
+func WithShareAttachments(repo port.MessageAttachmentRepository) ShareServiceOption {
+	return func(s *ShareService) {
+		s.attachments = repo
+	}
 }
 
 func NewShareService(
 	shares port.ShareRepository,
 	sessions port.SessionRepository,
 	messages port.MessageRepository,
+	funcs ...ShareServiceOption,
 ) *ShareService {
-	return &ShareService{shares: shares, sessions: sessions, messages: messages}
+	s := &ShareService{shares: shares, sessions: sessions, messages: messages}
+	for _, fn := range funcs {
+		fn(s)
+	}
+	return s
 }
 
 // CreateOrGet retourne le partage actif de la session, en le créant s'il
@@ -140,7 +164,38 @@ func (s *ShareService) PublicView(ctx context.Context, token model.ShareToken) (
 		}
 		visible = append(visible, m)
 	}
+
+	if err := s.hydrateAttachments(ctx, visible); err != nil {
+		return nil, nil, err
+	}
 	return sess, visible, nil
+}
+
+// hydrateAttachments rattache leurs fichiers aux messages exposés publiquement.
+// Sans dépôt branché, les messages gardent leur liste vide et la vue publique
+// n'affiche rien de plus.
+func (s *ShareService) hydrateAttachments(ctx context.Context, messages []*model.Message) error {
+	if s.attachments == nil || len(messages) == 0 {
+		return nil
+	}
+
+	ids := make([]model.MessageID, 0, len(messages))
+	for _, m := range messages {
+		ids = append(ids, m.ID)
+	}
+	found, err := s.attachments.ListByMessages(ctx, ids)
+	if err != nil {
+		return err
+	}
+
+	byMessage := make(map[model.MessageID][]model.MessageAttachment, len(found))
+	for _, a := range found {
+		byMessage[a.MessageID] = append(byMessage[a.MessageID], *a)
+	}
+	for _, m := range messages {
+		m.Attachments = byMessage[m.ID]
+	}
+	return nil
 }
 
 // newShareToken produit un jeton aléatoire base64url (sans padding), sûr pour

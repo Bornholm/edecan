@@ -66,6 +66,36 @@ type MessageRepository interface {
 	DeleteBySession(ctx context.Context, sessionID model.SessionID) error
 }
 
+// MessageAttachmentRepository persiste les métadonnées des fichiers joints par
+// l'utilisateur à ses messages. Le contenu binaire, lui, vit dans un
+// AttachmentStore, dont la référence opaque sert d'adresse publique.
+//
+// Comme pour MessageRepository, le cloisonnement par utilisateur est de la
+// responsabilité de l'appelant (couche service), qui vérifie la propriété de la
+// session porteuse avant toute lecture ou écriture.
+type MessageAttachmentRepository interface {
+	Save(ctx context.Context, a *model.MessageAttachment) error
+	// ListByMessages retourne les pièces jointes des messages désignés, triées
+	// chronologiquement. Une seule requête pour tout un fil : hydrater message
+	// par message multiplierait les allers-retours à chaque affichage.
+	ListByMessages(ctx context.Context, ids []model.MessageID) ([]*model.MessageAttachment, error)
+	// ListBySession retourne toutes les pièces jointes d'une session, dans
+	// l'ordre où elles ont été jointes — c'est ce qui alimente le ticket lors
+	// d'un handover.
+	ListBySession(ctx context.Context, sessionID model.SessionID) ([]*model.MessageAttachment, error)
+	// FindByRef résout une pièce jointe par sa référence publique. Retourne
+	// (nil, nil) lorsqu'aucune ne correspond — c'est l'appelant qui décide du
+	// code de réponse, sans distinguer l'inexistant de l'interdit.
+	FindByRef(ctx context.Context, ref model.AttachmentRef) (*model.MessageAttachment, error)
+	// DeleteByMessages supprime les pièces jointes des messages désignés —
+	// utilisé lorsqu'une réédition rembobine la conversation
+	// (cf. ChatService.EditUserMessage).
+	DeleteByMessages(ctx context.Context, ids []model.MessageID) error
+	// DeleteBySession supprime les pièces jointes d'une session — utilisé lors
+	// de la suppression de celle-ci (cf. SessionRepository.Delete).
+	DeleteBySession(ctx context.Context, sessionID model.SessionID) error
+}
+
 // TicketMappingRepository persiste l'autorité de correspondance
 // session ↔ issue ↔ user. Contrainte d'unicité : (backend_id, ref).
 type TicketMappingRepository interface {

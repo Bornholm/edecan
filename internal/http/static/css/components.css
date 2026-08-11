@@ -1625,6 +1625,141 @@ html[data-theme="light"] .edc-theme-icon--moon {
   display: flex;
 }
 
+/* Bouton de sélection de fichiers du composer — un <label> plutôt qu'un
+   <button> : c'est ce qui ouvre nativement le sélecteur de l'input associé,
+   sans JavaScript. */
+.edc-chat__composer-attach {
+  margin: 7px 0 7px 7px;
+  width: 33px;
+  height: 33px;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-3);
+  border: 1px solid transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all var(--transition-fast);
+}
+.edc-chat__composer-attach:hover {
+  color: var(--fg-1);
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+}
+/* L'input reste dans le formulaire (c'est lui qui porte les fichiers envoyés)
+   mais n'est jamais montré : le label ci-dessus en est l'unique déclencheur. */
+.edc-composer-files__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+/* Fichiers sélectionnés, au-dessus de la zone de saisie. Le composer est en
+   ligne : cette bande occupe toute la largeur et repousse le reste dessous. */
+.edc-chat__composer {
+  flex-wrap: wrap;
+}
+.edc-composer-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 8px 0;
+}
+.edc-composer-files__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 6px 4px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  font-size: var(--text-xs);
+  color: var(--fg-2);
+}
+.edc-composer-files__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+.edc-composer-files__size {
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.edc-composer-files__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-3);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.edc-composer-files__remove:hover {
+  color: var(--fg-1);
+  background: var(--bg-raised);
+}
+
+/* Fichiers joints affichés sous une bulle de message : vignettes pour les
+   images, pastilles cliquables pour le reste (cf. component.ChatAttachments). */
+.edc-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.edc-attachments__thumb {
+  display: block;
+  width: 132px;
+  height: 96px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+.edc-attachments__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.edc-attachments__file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--fg-2);
+  font-size: var(--text-xs);
+  text-decoration: none;
+}
+.edc-attachments__file:hover {
+  color: var(--fg-1);
+  border-color: var(--border-default);
+}
+.edc-attachments__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+.edc-attachments__size {
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Zone d'édition d'un message déjà envoyé, en lieu et place de sa bulle
    (cf. component.ChatMessageEditor). Elle reprend l'ossature du composer pour
    que la correction se fasse dans le même geste que la rédaction. */

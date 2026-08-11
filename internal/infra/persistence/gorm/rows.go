@@ -126,3 +126,22 @@ type ChatMediaRow struct {
 }
 
 func (ChatMediaRow) TableName() string { return "chat_media" }
+
+// MessageAttachmentRow est la projection GORM de model.MessageAttachment. Ref
+// porte un index unique : c'est la clé d'accès publique de la pièce jointe
+// (cf. route /chat/attachments/{ref}). MessageID et SessionID sont indexés,
+// l'un pour hydrater un fil, l'autre pour collecter ou purger les pièces
+// jointes d'une session sans passer par ses messages. Le contenu binaire n'est
+// pas stocké ici — il vit dans le port.AttachmentStore.
+type MessageAttachmentRow struct {
+	ID        uint   `gorm:"primaryKey"`
+	MessageID uint   `gorm:"index"`
+	SessionID uint   `gorm:"index"`
+	Ref       string `gorm:"uniqueIndex"`
+	Filename  string
+	MimeType  string
+	Size      int64
+	CreatedAt time.Time
+}
+
+func (MessageAttachmentRow) TableName() string { return "message_attachments" }

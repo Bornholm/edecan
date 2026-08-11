@@ -98,9 +98,10 @@ func anonymizeMessages(ctx context.Context, messages []*model.Message) []compone
 	props := make([]component.ChatMessageProps, 0, len(messages))
 	for _, m := range messages {
 		props = append(props, component.ChatMessageProps{
-			Role:       string(m.Role),
-			Content:    m.Content,
-			AuthorName: i18n.T(ctx, "role.user"),
+			Role:        string(m.Role),
+			Content:     m.Content,
+			AuthorName:  i18n.T(ctx, "role.user"),
+			Attachments: attachmentChips(m.Attachments),
 		})
 	}
 	return props

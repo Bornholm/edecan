@@ -79,7 +79,7 @@ func (s *ChatMediaService) Open(ctx context.Context, ref model.MediaRef, viewer 
 		return nil, "", ErrNotFound
 	}
 
-	allowed, err := s.isVisible(ctx, m, viewer)
+	allowed, err := sessionVisibleTo(ctx, s.sessions, s.shares, m.SessionID, viewer)
 	if err != nil {
 		return nil, "", err
 	}
@@ -93,26 +93,6 @@ func (s *ChatMediaService) Open(ctx context.Context, ref model.MediaRef, viewer 
 	}
 
 	return content, m.MimeType, nil
-}
-
-// isVisible applique la règle d'accès de Open.
-func (s *ChatMediaService) isVisible(ctx context.Context, m *model.ChatMedia, viewer *model.User) (bool, error) {
-	if viewer != nil {
-		sess, err := s.sessions.FindByID(ctx, m.SessionID)
-		if err != nil {
-			return false, err
-		}
-		if sess != nil && sess.UserID == viewer.ID {
-			return true, nil
-		}
-	}
-
-	share, err := s.shares.FindActiveBySession(ctx, m.SessionID)
-	if err != nil {
-		return false, err
-	}
-
-	return share != nil && share.IsActive(), nil
 }
 
 // DeleteBySession purge les médias d'une session supprimée.

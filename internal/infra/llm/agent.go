@@ -664,10 +664,68 @@ func toLLMMessages(ctx context.Context, systemPrompt string, hasTools bool, hist
 			}
 			messages = append(messages, llm.NewToolMessage(m.ToolCallID, llm.NewToolResult(m.Content)))
 		default:
-			messages = append(messages, llm.NewMessage(toLLMRole(m.Role), m.Content))
+			messages = append(messages, toLLMMessage(ctx, m))
 		}
 	}
 	return messages
+}
+
+// toLLMMessage projette un message de conversation, pièces jointes comprises.
+//
+// Trois traitements selon ce que le modèle peut faire du fichier : une image lui
+// est transmise telle quelle (il la regarde), un fichier texte est inséré dans
+// le corps du message (il le lit), et tout autre format n'est que mentionné —
+// il n'en tirerait rien, mais doit savoir que l'utilisateur l'a fourni, sans
+// quoi il redemanderait une information déjà jointe. Les fichiers trop
+// volumineux retombent sur la mention, faute de contenu chargé
+// (cf. service.ChatService.loadAttachmentData).
+func toLLMMessage(ctx context.Context, m model.Message) llm.Message {
+	role := toLLMRole(m.Role)
+	if len(m.Attachments) == 0 {
+		return llm.NewMessage(role, m.Content)
+	}
+
+	content := m.Content
+	images := make([]llm.Attachment, 0, len(m.Attachments))
+
+	for _, a := range m.Attachments {
+		switch {
+		case a.Kind() == model.AttachmentKindImage && len(a.Data) > 0:
+			img, err := llm.NewImageAttachment(a.MimeType, base64.StdEncoding.EncodeToString(a.Data), false)
+			if err != nil {
+				// Format refusé par la validation du client (type MIME douteux) :
+				// on retombe sur la mention plutôt que d'écarter le fichier en
+				// silence.
+				slog.WarnContext(ctx, "pièce jointe image refusée par le client LLM", "filename", a.Filename, "error", err)
+				content = appendAttachmentMention(ctx, content, a)
+				continue
+			}
+			images = append(images, img)
+			// Mention *positive* : l'image accompagne bien le message. Y coller
+			// la mention des fichiers non transmis reviendrait à dire au modèle,
+			// dans le même message, que le contenu ne lui parvient pas — et il
+			// croit le texte plutôt que ses yeux : il répond alors qu'il ne peut
+			// pas voir l'image qu'il vient pourtant de recevoir.
+			content += "\n\n" + i18n.T(ctx, "prompt.attachment_image", "Name", a.Filename)
+		case a.Kind() == model.AttachmentKindText && len(a.Data) > 0:
+			content += "\n\n" + i18n.T(ctx, "prompt.attachment_text",
+				"Name", a.Filename, "Content", string(a.Data))
+		default:
+			content = appendAttachmentMention(ctx, content, a)
+		}
+	}
+
+	if len(images) == 0 {
+		return llm.NewMessage(role, content)
+	}
+	return llm.NewMultimodalMessage(role, content, images...)
+}
+
+// appendAttachmentMention signale au modèle l'existence d'un fichier joint dont
+// il ne reçoit pas le contenu (ou qu'il reçoit à part, pour une image).
+func appendAttachmentMention(ctx context.Context, content string, a model.MessageAttachment) string {
+	return content + "\n\n" + i18n.T(ctx, "prompt.attachment_mention",
+		"Name", a.Filename, "Type", a.MimeType, "Size", model.HumanSize(a.Size))
 }
 
 func toLLMRole(role model.MessageRole) llm.Role {

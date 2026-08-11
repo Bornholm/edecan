@@ -22,6 +22,38 @@ var ErrForbidden = errors.New("accès refusé")
 // ticket (cf. ChatService.DeleteSession).
 var ErrSessionHasTicket = errors.New("session liée à un ticket")
 
+// ErrAttachmentsUnavailable signale une tentative de joindre un fichier alors
+// qu'aucun magasin de pièces jointes n'est configuré (server.chat_media_store).
+// L'interface n'offre alors pas la sélection de fichiers : cette erreur ne
+// répond qu'à une requête forgée.
+var ErrAttachmentsUnavailable = errors.New("pièces jointes indisponibles")
+
+// sessionVisibleTo applique la règle d'accès commune aux contenus attachés à
+// une session — médias produits par les outils comme fichiers joints par
+// l'utilisateur : son propriétaire y accède, et quiconque dispose du lien
+// lorsque la conversation est partagée publiquement. Sans cette seconde
+// branche, une conversation partagée afficherait des images cassées et des
+// liens morts au milieu d'un texte, lui, public.
+//
+// viewer nil correspond à une consultation non authentifiée.
+func sessionVisibleTo(ctx context.Context, sessions port.SessionRepository, shares port.ShareRepository, sessionID model.SessionID, viewer *model.User) (bool, error) {
+	if viewer != nil {
+		sess, err := sessions.FindByID(ctx, sessionID)
+		if err != nil {
+			return false, err
+		}
+		if sess != nil && sess.UserID == viewer.ID {
+			return true, nil
+		}
+	}
+
+	share, err := shares.FindActiveBySession(ctx, sessionID)
+	if err != nil {
+		return false, err
+	}
+	return share != nil && share.IsActive(), nil
+}
+
 // getOwnedSession charge la session sessionID et vérifie qu'elle appartient
 // à userID — le cloisonnement ne doit jamais reposer sur un filtrage
 // applicatif a posteriori (cf. PLAN.md §Phase 1).

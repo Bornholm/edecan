@@ -102,10 +102,12 @@ type ServerConfig struct {
 	// émises pendant les temps morts (appel d'outil long) pour qu'aucun proxy ne
 	// coupe une connexion inactive. 0 ⇒ DefaultSSEHeartbeatSeconds.
 	SSEHeartbeatSeconds int `yaml:"sse_heartbeat_seconds"`
-	// ChatMediaStore nomme l'emplacement de stockage (attachment_stores) où
-	// conserver les images renvoyées par les outils MCP, pour que l'agent
-	// puisse les afficher dans ses réponses. Laissé vide, l'agent ne conserve
-	// aucun média : il ne peut alors que décrire une image, jamais la montrer.
+	// ChatMediaStore nomme l'emplacement de stockage (attachment_stores) des
+	// contenus binaires d'une conversation : les images renvoyées par les
+	// outils MCP, pour que l'agent puisse les afficher dans ses réponses, et
+	// les fichiers joints par les utilisateurs à leurs messages. Laissé vide,
+	// l'agent ne conserve aucun média — il ne peut alors que décrire une image,
+	// jamais la montrer — et le composer n'offre pas de sélection de fichiers.
 	ChatMediaStore string `yaml:"chat_media_store"`
 }
 

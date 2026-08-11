@@ -713,3 +713,122 @@
     },
   });
 })();
+
+// ── Module attach : fichiers joints au message en préparation ────────────────
+//
+// Un <input type="file"> n'affiche rien d'utile par lui-même et ne permet pas de
+// retirer un fichier de sa sélection. Ce module tient donc la liste visible des
+// fichiers choisis et reconstruit l'input via un DataTransfer — seule façon
+// d'assigner une FileList — quand l'utilisateur en retire un.
+//
+// Il gère aussi l'attribut « required » de la zone de saisie : un envoi réduit à
+// des fichiers est légitime, mais un envoi entièrement vide ne l'est pas.
+(function () {
+  "use strict";
+
+  function humanSize(bytes) {
+    if (bytes < 1024) {
+      return bytes + " o";
+    }
+    const units = ["Kio", "Mio", "Gio", "Tio"];
+    let value = bytes / 1024;
+    let i = 0;
+    while (value >= 1024 && i < units.length - 1) {
+      value /= 1024;
+      i++;
+    }
+    return value.toFixed(1) + " " + units[i];
+  }
+
+  function input() {
+    return document.querySelector("[data-edc-file-input]");
+  }
+
+  function list() {
+    return document.querySelector("[data-edc-file-list]");
+  }
+
+  // remove reconstruit la sélection sans le fichier d'indice index. Une FileList
+  // est immuable : elle ne peut être remplacée que par celle d'un DataTransfer.
+  function remove(index) {
+    const el = input();
+    if (!el) {
+      return;
+    }
+    const kept = new DataTransfer();
+    Array.prototype.forEach.call(el.files, function (file, i) {
+      if (i !== index) {
+        kept.items.add(file);
+      }
+    });
+    el.files = kept.files;
+    render();
+  }
+
+  function render() {
+    const el = input();
+    const container = list();
+    if (!el || !container) {
+      return;
+    }
+
+    container.textContent = "";
+    const files = el.files || [];
+    container.hidden = files.length === 0;
+
+    Array.prototype.forEach.call(files, function (file, i) {
+      const item = document.createElement("span");
+      item.className = "edc-composer-files__item";
+
+      const name = document.createElement("span");
+      name.className = "edc-composer-files__name";
+      name.textContent = file.name;
+      name.title = file.name;
+
+      const size = document.createElement("span");
+      size.className = "edc-composer-files__size";
+      size.textContent = humanSize(file.size);
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "edc-composer-files__remove";
+      button.setAttribute("aria-label", "Retirer ce fichier");
+      button.textContent = "×";
+      button.addEventListener("click", function () {
+        remove(i);
+      });
+
+      item.appendChild(name);
+      item.appendChild(size);
+      item.appendChild(button);
+      container.appendChild(item);
+    });
+
+    // Le texte cesse d'être obligatoire dès qu'un fichier accompagne l'envoi.
+    const textarea = document.querySelector(".edc-chat__composer-input");
+    if (textarea) {
+      if (files.length > 0) {
+        textarea.removeAttribute("required");
+      } else {
+        textarea.setAttribute("required", "");
+      }
+    }
+  }
+
+  window.edc.register("attach", {
+    init: function () {
+      document.addEventListener("change", function (evt) {
+        if (evt.target.matches && evt.target.matches("[data-edc-file-input]")) {
+          render();
+        }
+      });
+      // L'envoi réinitialise le formulaire (cf. page.Chat) : la liste affichée
+      // doit suivre, sans quoi les fichiers déjà partis y resteraient.
+      document.body.addEventListener("htmx:afterRequest", function (evt) {
+        if (evt.target.matches && evt.target.matches(".edc-chat__composer")) {
+          render();
+        }
+      });
+    },
+  });
+})();

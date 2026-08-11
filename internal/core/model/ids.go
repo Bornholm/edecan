@@ -4,14 +4,15 @@ package model
 
 // Identifiants des entités locales (SQLite/GORM).
 type (
-	UserID           uint
-	SessionID        uint
-	MessageID        uint
-	TicketMappingID  uint
-	RelevanceFlagID  uint
-	ShareID          uint
-	MagicLinkID      uint
-	MediaID          uint
+	UserID              uint
+	SessionID           uint
+	MessageID           uint
+	MessageAttachmentID uint
+	TicketMappingID     uint
+	RelevanceFlagID     uint
+	ShareID             uint
+	MagicLinkID         uint
+	MediaID             uint
 )
 
 // Identifiants des entités issues de la configuration YAML (clés stables,

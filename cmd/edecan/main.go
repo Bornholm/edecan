@@ -70,12 +70,17 @@ func main() {
 	shares := gormrepo.NewShareRepository(db)
 	magicLinks := gormrepo.NewMagicLinkRepository(db)
 	chatMedia := gormrepo.NewChatMediaRepository(db)
+	messageAttachments := gormrepo.NewMessageAttachmentRepository(db)
 
 	// Stockage des médias renvoyés par les outils MCP — construit avant le
 	// registre, qui le branche sur chaque agent. Laissé non configuré
 	// (server.chat_media_store vide), l'agent ne conserve aucune image : il
 	// peut alors la décrire, jamais la montrer.
+	// Le même magasin sert aux fichiers joints par les utilisateurs à leurs
+	// messages : mêmes octets à conserver, même mode d'accès (référence opaque
+	// servie sous autorisation de session).
 	var chatMediaService *service.ChatMediaService
+	var attachmentService *service.AttachmentService
 	mediaStore, err := registry.NewAttachmentStore(cfg, cfg.Server.ChatMediaStore)
 	if err != nil {
 		logger.Error("construction du stockage des médias de chat", "error", err)
@@ -83,8 +88,9 @@ func main() {
 	}
 	if mediaStore != nil {
 		chatMediaService = service.NewChatMediaService(chatMedia, mediaStore, sessions, shares)
+		attachmentService = service.NewAttachmentService(messageAttachments, mediaStore, sessions, shares)
 	} else {
-		logger.Warn("aucun stockage de médias de chat configuré (server.chat_media_store) — les images renvoyées par les outils MCP ne pourront pas être affichées")
+		logger.Warn("aucun stockage de médias de chat configuré (server.chat_media_store) — les images renvoyées par les outils MCP ne pourront pas être affichées, et les utilisateurs ne pourront pas joindre de fichiers à leurs messages")
 	}
 
 	buildOpts := []registry.BuildOption{}
@@ -101,11 +107,14 @@ func main() {
 	authService := service.NewAuthService(users)
 	chatService := service.NewChatService(sessions, messages, relevanceFlags, reg.ProjectByID, reg.Agents, reg.ChatAgents, reg.Personas, auth.MatchesPattern,
 		service.WithChatMedia(chatMedia),
+		service.WithAttachments(messageAttachments, mediaStore),
 	)
 	ticketService := service.NewTicketService(reg.TicketBackends, reg.TicketPolicies, ticketMappings, sessions, reg.ProjectByID, reg.Personas, auth.MatchesPattern)
 	handoverService := service.NewHandoverService(sessions, messages, reg.ProjectByID, reg.Agents, reg.ChatAgents, ticketService)
 	relevanceService := service.NewRelevanceService(sessions, relevanceFlags)
-	shareService := service.NewShareService(shares, sessions, messages)
+	shareService := service.NewShareService(shares, sessions, messages,
+		service.WithShareAttachments(messageAttachments),
+	)
 
 	secure := strings.HasPrefix(cfg.Server.BaseURL, "https://")
 	sessionStore := auth.NewCookieSessionStore([]byte(cfg.Server.SessionSecret), users, secure)
@@ -169,6 +178,7 @@ func main() {
 		RelevanceService:        relevanceService,
 		ShareService:            shareService,
 		ChatMediaService:        chatMediaService,
+		AttachmentService:       attachmentService,
 		MagicLinkService:        magicLinkService,
 		MagicLinkLabel:          cfg.MagicLink.Label,
 		BaseURL:                 cfg.Server.BaseURL,
@@ -194,6 +204,7 @@ func main() {
 	// doit valoir dans la conversation privée comme dans sa vue partagée.
 	// L'autorisation est vérifiée média par média (cf. ChatMediaHandler).
 	mux.HandleFunc("GET /chat/media/{ref}", h.ChatMediaHandler)
+	mux.HandleFunc("GET /chat/attachments/{ref}", h.ChatAttachmentHandler)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static.Files)))
 
 	// Routes protégées — aucune ressource accessible sans session valide

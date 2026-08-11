@@ -162,17 +162,10 @@ func attachmentEntries(slug string, ref model.TicketRef, atts []model.Attachment
 }
 
 // formatFileSize affiche une taille de fichier lisible (cf. maquette : "2,4 Mo").
+// La mise en forme vit dans le domaine : elle sert aussi au texte décrivant une
+// pièce jointe au modèle, où la couche HTTP n'a pas cours (cf. model.HumanSize).
 func formatFileSize(size int64) string {
-	const unit = 1024
-	if size < unit {
-		return fmt.Sprintf("%d o", size)
-	}
-	div, exp := int64(unit), 0
-	for n := size / unit; n >= unit; n /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %co", float64(size)/float64(div), "kMGT"[exp])
+	return model.HumanSize(size)
 }
 
 // countActiveTickets compte les tickets non clôturés — utilisé pour le badge
