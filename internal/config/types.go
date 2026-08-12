@@ -244,6 +244,14 @@ type AgentConfig struct {
 	// affiner sa requête. 0 (défaut) ⇒ DefaultMaxToolResultBytes ; négatif ⇒
 	// aucune borne.
 	MaxToolResultBytes int `yaml:"max_tool_result_bytes"`
+	// MaxToolContextBytes borne le cumul des résultats d'outils d'une même
+	// génération. MaxToolResultBytes ne borne qu'un appel isolé : rien n'empêche
+	// une dizaine d'appels sous la borne de saturer à eux tous la fenêtre du
+	// modèle, qui rend alors une réponse vide — ou que le fournisseur rejette la
+	// requête. Une fois ce budget épuisé, la boucle d'outils est close et l'agent
+	// conclut avec ce qu'il a collecté. 0 (défaut) ⇒ DefaultMaxToolContextBytes ;
+	// négatif ⇒ aucune borne.
+	MaxToolContextBytes int `yaml:"max_tool_context_bytes"`
 	// ReasoningEffort demande au modèle d'exposer son raisonnement au niveau
 	// d'effort indiqué : minimal | low | medium | high | xhigh. Vide (défaut) ⇒
 	// non demandé (un raisonnement spontané reste néanmoins affiché). Sans effet
@@ -265,6 +273,13 @@ const DefaultMaxSequentialToolCalls = 3
 // code avec leur contexte) sans qu'une poignée d'appels ne suffise à saturer
 // la fenêtre du modèle.
 const DefaultMaxToolResultBytes = 16 * 1024
+
+// DefaultMaxToolContextBytes est le budget cumulé appliqué quand
+// AgentConfig.MaxToolContextBytes n'est pas renseignée dans le YAML. 64 Ko
+// représentent de l'ordre de 20 000 à 25 000 tokens de contexte d'outils — de
+// quoi étayer une réponse en laissant de la place au reste de la conversation,
+// bien en deçà de la fenêtre des modèles courants.
+const DefaultMaxToolContextBytes = 64 * 1024
 
 // Valeurs par défaut des réglages de résilience du streaming, appliquées
 // quand le YAML ne les renseigne pas (fail-safe : ne casse aucune config

@@ -230,6 +230,10 @@ func agentFromConfig(a config.AgentConfig) model.Agent {
 	if maxToolResultBytes == 0 {
 		maxToolResultBytes = config.DefaultMaxToolResultBytes
 	}
+	maxToolContextBytes := a.MaxToolContextBytes
+	if maxToolContextBytes == 0 {
+		maxToolContextBytes = config.DefaultMaxToolContextBytes
+	}
 	return model.Agent{
 		ID:                     model.AgentID(a.Name),
 		Provider:               a.Provider,
@@ -242,6 +246,7 @@ func agentFromConfig(a config.AgentConfig) model.Agent {
 		MaxSequentialToolCalls: maxSequentialToolCalls,
 		ToolTimeout:            time.Duration(toolTimeoutSeconds) * time.Second,
 		MaxToolResultBytes:     maxToolResultBytes,
+		MaxToolContextBytes:    maxToolContextBytes,
 		ReasoningEffort:        a.ReasoningEffort,
 	}
 }

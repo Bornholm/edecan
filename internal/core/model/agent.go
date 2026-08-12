@@ -58,6 +58,11 @@ type Agent struct {
 	// signalée au modèle. 0 ou négatif ⇒ aucune borne
 	// (cf. config.AgentConfig.MaxToolResultBytes).
 	MaxToolResultBytes int
+	// MaxToolContextBytes borne le cumul des résultats d'outils d'une même
+	// génération ; une fois ce budget épuisé, la boucle d'outils est close et
+	// l'agent conclut avec ce qu'il a collecté. 0 ou négatif ⇒ aucune borne
+	// (cf. config.AgentConfig.MaxToolContextBytes).
+	MaxToolContextBytes int
 	// ReasoningEffort, s'il est non vide, demande au modèle d'exposer son
 	// raisonnement au niveau d'effort donné (minimal|low|medium|high|xhigh).
 	// Vide ⇒ non demandé, mais un raisonnement spontanément renvoyé par le

@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bornholm/genai/llm"
+	"github.com/revrost/go-openrouter"
 
 	"edecan/internal/core/model"
 	"edecan/internal/core/port"
@@ -112,6 +114,7 @@ func (a *ChatAgent) StreamReply(ctx context.Context, agent model.Agent, history 
 		maxIterations:       agent.MaxSequentialToolCalls,
 		toolTimeout:         agent.ToolTimeout,
 		maxToolResultBytes:  agent.MaxToolResultBytes,
+		maxToolContextBytes: agent.MaxToolContextBytes,
 		reasoningEffort:     agent.ReasoningEffort,
 	})
 }
@@ -305,6 +308,67 @@ func deadlineWithin(ctx context.Context, margin time.Duration) bool {
 	return ok && time.Until(deadline) <= margin
 }
 
+// logCompletionFailure journalise l'échec d'une complétion avec la taille et la
+// composition du contexte envoyé.
+//
+// Sans ces chiffres, une erreur de fournisseur est indiagnosticable depuis les
+// logs : un « 400 » d'OpenRouter recouvre aussi bien un contexte qui déborde la
+// fenêtre du backend qu'une requête mal formée, et rien ne permet de trancher a
+// posteriori. approx_tokens est une estimation grossière (4 octets par token),
+// suffisante pour situer le contexte par rapport à la fenêtre d'un modèle.
+func logCompletionFailure(ctx context.Context, msg string, err error, messages []llm.Message, iteration int) {
+	var totalBytes, toolBytes, toolMessages, toolCalls int
+	for _, m := range messages {
+		totalBytes += len(m.Content())
+		if m.Role() == llm.RoleTool {
+			toolMessages++
+			toolBytes += len(m.Content())
+		}
+		if tcm, ok := m.(llm.ToolCallsMessage); ok {
+			toolCalls += len(tcm.ToolCalls())
+		}
+	}
+	attrs := []any{
+		"error", err,
+		"iteration", iteration,
+		"messages", len(messages),
+		"bytes", totalBytes,
+		"approx_tokens", totalBytes/4,
+		"tool_messages", toolMessages,
+		"tool_bytes", toolBytes,
+		"tool_calls", toolCalls,
+	}
+	slog.ErrorContext(ctx, msg, append(attrs, providerErrorAttrs(err)...)...)
+}
+
+// maxProviderErrorDetail borne ce qu'on recopie du corps d'erreur d'un
+// fournisseur : il peut contenir un écho du prompt, qu'on ne veut ni voir
+// remplir les journaux ni y accumuler du contenu utilisateur.
+const maxProviderErrorDetail = 2000
+
+// providerErrorAttrs extrait d'une erreur OpenRouter ce que son message masque.
+//
+// APIError.Error() ne rend que le message du fournisseur en aval — souvent le
+// laconique « Backend request failed with status 400 » — alors que la structure
+// porte aussi les métadonnées d'OpenRouter (nom du backend réellement routé,
+// corps brut de sa réponse). C'est là que se trouve la cause réelle d'un rejet,
+// et sans elle un 400 reste indiagnosticable.
+func providerErrorAttrs(err error) []any {
+	var apiErr *openrouter.APIError
+	if !errors.As(err, &apiErr) {
+		return nil
+	}
+
+	attrs := []any{"provider_status", apiErr.HTTPStatusCode, "provider_code", apiErr.Code}
+	if apiErr.Metadata != nil {
+		attrs = append(attrs, "provider_metadata", truncateUTF8(fmt.Sprint(*apiErr.Metadata), maxProviderErrorDetail))
+	}
+	if apiErr.ProviderError != nil {
+		attrs = append(attrs, "provider_error", truncateUTF8(fmt.Sprint(*apiErr.ProviderError), maxProviderErrorDetail))
+	}
+	return attrs
+}
+
 // logEmptyCompletion journalise une complétion sans contenu, avec ce qui
 // permet d'en identifier la cause a posteriori : un nombre de tokens de
 // complétion collé au plafond configuré désigne un budget entièrement
@@ -327,6 +391,7 @@ type toolLoopLimits struct {
 	maxIterations       int
 	toolTimeout         time.Duration
 	maxToolResultBytes  int
+	maxToolContextBytes int
 	reasoningEffort     string
 }
 
@@ -358,11 +423,19 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 		// en rond d'un agent coupé par le temps ou d'un modèle muet.
 		closeReason := "plafond d'appels d'outils atteint"
 		iterations := 0
+		// Cumul des résultats d'outils déjà injectés dans le contexte : c'est
+		// lui, et non la taille d'un appel isolé, qui finit par saturer la
+		// fenêtre du modèle.
+		toolContextBytes := 0
 
 		for i := 0; i < maxIterations; i++ {
 			iterations = i
 			if deadlineWithin(ctx, margin) {
 				closeReason = "budget de génération bientôt épuisé"
+				break
+			}
+			if limits.maxToolContextBytes > 0 && toolContextBytes >= limits.maxToolContextBytes {
+				closeReason = "budget de contexte d'outils épuisé"
 				break
 			}
 			// Avant chaque complétion pouvant appeler des outils, l'agent
@@ -378,6 +451,7 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 				reasoningOpt(reasoningEffort),
 			)
 			if err != nil {
+				logCompletionFailure(ctx, "échec d'une complétion de la boucle d'outils", err, messages, i)
 				sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("complétion LLM avec outils: %w", err)})
 				return
 			}
@@ -423,6 +497,7 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 					return
 				}
 				messages = append(messages, toolMsg)
+				toolContextBytes += len(toolMsg.Content())
 				turn = append(turn, toolResultRecord(tc, toolMsg))
 			}
 			// Le tour est complet (chaque appel a son résultat) : on le remonte
@@ -441,7 +516,7 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 		conclusionBudget := conclusionTokens(maxCompletionTokens)
 		slog.WarnContext(ctx, "boucle d'outils close sans réponse, consigne de conclusion injectée",
 			"reason", closeReason, "iterations", iterations, "max_iterations", maxIterations,
-			"completion_tokens", conclusionBudget)
+			"completion_tokens", conclusionBudget, "tool_bytes", toolContextBytes)
 		if !sendOrCancel(ctx, out, port.ChatChunk{Stage: port.StageGenerating}) {
 			return
 		}
@@ -453,6 +528,7 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 			reasoningOpt(reasoningEffort),
 		)
 		if err != nil {
+			logCompletionFailure(ctx, "échec de la complétion de conclusion", err, messages, iterations)
 			sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("réponse finale après clôture de la boucle d'outils (%s): %w", closeReason, err)})
 			return
 		}

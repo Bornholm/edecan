@@ -189,6 +189,13 @@ agents:
     # modèle, qui peut affiner sa requête. Optionnel : 16384 par défaut si omis,
     # valeur négative pour désactiver la borne.
     max_tool_result_bytes: 16384
+    # Budget cumulé (octets) des résultats d'outils d'une même génération. La
+    # borne ci-dessus ne vaut que pour un appel isolé : une dizaine d'appels
+    # sous cette borne saturent tout de même la fenêtre du modèle, qui répond
+    # alors à vide — ou que le fournisseur rejette. Une fois ce budget épuisé,
+    # la boucle d'outils est close et l'agent conclut avec ce qu'il a collecté.
+    # Optionnel : 65536 par défaut si omis, valeur négative pour désactiver.
+    max_tool_context_bytes: 65536
     # Demande au modèle d'exposer son raisonnement (« thinking »), affiché dans
     # une section repliable au-dessus de la réponse. Niveaux : minimal | low |
     # medium | high | xhigh. Vide/absent : non demandé (un raisonnement renvoyé
