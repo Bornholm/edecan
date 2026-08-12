@@ -278,3 +278,69 @@ func TestStreamWithToolsUnlimitedToolContext(t *testing.T) {
 		t.Fatalf("sans budget cumulé, les 5 itérations doivent être consommées, obtenu %d", client.autoCalls)
 	}
 }
+
+// toolCallingConcluderClient refuse de conclure tant que les outils lui restent
+// accessibles : il redemande un outil (contenu vide) à la consigne de
+// conclusion, et ne rédige que lorsque ToolChoiceNone les lui interdit.
+type toolCallingConcluderClient struct {
+	sawToolChoiceNone bool
+	conclusions       int
+}
+
+func (c *toolCallingConcluderClient) ChatCompletion(ctx context.Context, funcs ...llm.ChatCompletionOptionFunc) (llm.ChatCompletionResponse, error) {
+	opts := &llm.ChatCompletionOptions{}
+	for _, fn := range funcs {
+		fn(opts)
+	}
+	if opts.ToolChoice == llm.ToolChoiceNone {
+		c.sawToolChoiceNone = true
+		return stubResponse{content: "réponse rédigée sans outils"}, nil
+	}
+	if len(opts.Messages) > 0 && opts.Messages[len(opts.Messages)-1].Content() == forceAnswerInstruction(ctx) {
+		// Consigne reçue, mais le modèle rappelle un outil au lieu de répondre.
+		c.conclusions++
+		return toolCallResponse(), nil
+	}
+	return toolCallResponse(), nil
+}
+
+func (c *toolCallingConcluderClient) ChatCompletionStream(ctx context.Context, funcs ...llm.ChatCompletionOptionFunc) (<-chan llm.StreamChunk, error) {
+	panic("non utilisé")
+}
+
+func (c *toolCallingConcluderClient) Embeddings(ctx context.Context, inputs []string, funcs ...llm.EmbeddingsOptionFunc) (llm.EmbeddingsResponse, error) {
+	panic("non utilisé")
+}
+
+func (c *toolCallingConcluderClient) Transcription(ctx context.Context, audio []byte, funcs ...llm.TranscriptionOptionFunc) (llm.TranscriptionResponse, error) {
+	panic("non utilisé")
+}
+
+// TestStreamWithToolsForbidsToolsWhenConclusionRefused : un modèle qui répond à
+// la consigne de conclusion par un nouvel appel d'outil n'est pas un modèle
+// muet — sans repli, son contenu vide s'affichait comme « aucune réponse
+// produite » alors qu'il n'avait jamais tenté de répondre.
+func TestStreamWithToolsForbidsToolsWhenConclusionRefused(t *testing.T) {
+	client := &toolCallingConcluderClient{}
+	agent := NewChatAgent(client)
+
+	ch, err := agent.streamWithTools(context.Background(),
+		[]llm.Message{llm.NewMessage(llm.RoleUser, "cherche")},
+		[]llm.Tool{stubTool("aucun résultat", nil)},
+		toolLoopLimits{maxCompletionTokens: 256, maxIterations: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content, gotErr := drainChunks(t, ch)
+
+	if gotErr {
+		t.Fatal("le refus de conclure doit déclencher une relance, pas une erreur")
+	}
+	if !client.sawToolChoiceNone {
+		t.Fatal("les outils doivent être interdits au niveau du protocole pour la relance")
+	}
+	if content != "réponse rédigée sans outils" {
+		t.Fatalf("réponse de relance attendue, obtenu %q", content)
+	}
+}

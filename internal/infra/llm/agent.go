@@ -375,7 +375,14 @@ func providerErrorAttrs(err error) []any {
 // consommé par le raisonnement, un compte nul un refus ou une erreur muette
 // du fournisseur.
 func logEmptyCompletion(ctx context.Context, msg string, resp llm.ChatCompletionResponse, iteration int) {
-	attrs := []any{"iteration", iteration, "reasoning_len", len(respReasoning(resp))}
+	// tool_calls distingue les deux causes d'un contenu vide : le modèle qui
+	// n'a rien à dire, et celui qui a préféré rappeler un outil — ce dernier
+	// cas n'est pas une réponse vide mais un refus de conclure.
+	attrs := []any{
+		"iteration", iteration,
+		"reasoning_len", len(respReasoning(resp)),
+		"tool_calls", len(resp.ToolCalls()),
+	}
 	if usage := resp.Usage(); usage != nil {
 		attrs = append(attrs, "completion_tokens", usage.CompletionTokens(), "prompt_tokens", usage.PromptTokens())
 	}
@@ -508,11 +515,13 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 			}
 		}
 
-		// Boucle close sans réponse : plutôt que d'interdire les outils au
-		// niveau du protocole (ToolChoiceNone, source de fuites de balisage
-		// chez certains modèles), on réécrit l'historique en y injectant une
+		// Boucle close sans réponse : on réécrit l'historique en y injectant une
 		// consigne de conclusion, puis on laisse l'agent formuler sa réponse
-		// (dégradée si besoin) à partir de ce qu'il a collecté.
+		// (dégradée si besoin) à partir de ce qu'il a collecté. La consigne est
+		// d'abord textuelle : interdire les outils au niveau du protocole
+		// (ToolChoiceNone) fait fuiter du balisage d'appel d'outil dans le texte
+		// chez certains modèles. Un modèle qui ignore la consigne et rappelle un
+		// outil déclenche le repli, plus bas.
 		conclusionBudget := conclusionTokens(maxCompletionTokens)
 		slog.WarnContext(ctx, "boucle d'outils close sans réponse, consigne de conclusion injectée",
 			"reason", closeReason, "iterations", iterations, "max_iterations", maxIterations,
@@ -539,11 +548,45 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 		}
 		content := resp.Message().Content()
 		if strings.TrimSpace(content) == "" {
-			// Même la conclusion est vide : c'est un échec, pas une réponse.
-			// Le signaler comme tel donne à l'utilisateur un message juste, et
-			// au serveur une trace exploitable (cf. handler.StreamReply, qui
-			// ne peut pas distinguer ce cas d'une génération réussie muette).
 			logEmptyCompletion(ctx, "réponse de conclusion vide", resp, iterations)
+
+			// Un contenu vide accompagné d'appels d'outils n'est pas un modèle
+			// muet : c'est un modèle qui a ignoré la consigne de conclusion et
+			// redemandé un outil. Le laisser dans cet état affiche « aucune
+			// réponse » alors qu'il n'a jamais essayé de répondre. On lui retire
+			// donc la possibilité au niveau du protocole — ToolChoiceNone n'est
+			// plus un choix de style ici, c'est le seul moyen d'obtenir du texte.
+			if len(resp.ToolCalls()) > 0 {
+				slog.WarnContext(ctx, "conclusion refusée par le modèle (nouvel appel d'outil), outils interdits pour la relance",
+					"tool_calls", len(resp.ToolCalls()))
+				resp, err = a.client.ChatCompletion(ctx,
+					llm.WithMessages(messages...),
+					llm.WithTools(tools...),
+					llm.WithToolChoice(llm.ToolChoiceNone),
+					llm.WithMaxCompletionTokens(conclusionBudget),
+					reasoningOpt(reasoningEffort),
+				)
+				if err != nil {
+					logCompletionFailure(ctx, "échec de la conclusion sans outils", err, messages, iterations)
+					sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("réponse finale sans outils après clôture de la boucle (%s): %w", closeReason, err)})
+					return
+				}
+				if reasoning := respReasoning(resp); reasoning != "" {
+					if !sendOrCancel(ctx, out, port.ChatChunk{Reasoning: reasoning}) {
+						return
+					}
+				}
+				content = resp.Message().Content()
+			}
+		}
+
+		if strings.TrimSpace(content) == "" {
+			// Le modèle n'a rien produit même privé d'outils : c'est un échec,
+			// pas une réponse. Le signaler comme tel donne à l'utilisateur un
+			// message juste, et au serveur une trace exploitable (cf.
+			// handler.StreamReply, qui ne peut pas distinguer ce cas d'une
+			// génération réussie muette).
+			logEmptyCompletion(ctx, "réponse de conclusion vide malgré l'interdiction des outils", resp, iterations)
 			sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("le modèle n'a produit aucune réponse après clôture de la boucle d'outils (%s)", closeReason)})
 			return
 		}
