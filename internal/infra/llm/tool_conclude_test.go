@@ -119,8 +119,11 @@ func TestStreamWithToolsErrorsOnEmptyConclusion(t *testing.T) {
 	if content != "" {
 		t.Fatalf("aucun contenu attendu, obtenu %q", content)
 	}
-	if client.completions != 2 {
-		t.Fatalf("attendu 2 complétions, obtenu %d", client.completions)
+	// Une complétion de boucle (vide, qui la clôt) puis chaque variante de
+	// conclusion, toutes vides : l'erreur n'est émise qu'après les avoir
+	// épuisées.
+	if want := 1 + len(conclusionAttempts(nil, nil, 0, "")); client.completions != want {
+		t.Fatalf("attendu %d complétions, obtenu %d", want, client.completions)
 	}
 }
 

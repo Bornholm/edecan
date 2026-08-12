@@ -333,7 +333,7 @@ func logCompletionFailure(ctx context.Context, msg string, err error, messages [
 		"iteration", iteration,
 		"messages", len(messages),
 		"bytes", totalBytes,
-		"approx_tokens", totalBytes/4,
+		"approx_tokens", totalBytes / 4,
 		"tool_messages", toolMessages,
 		"tool_bytes", toolBytes,
 		"tool_calls", toolCalls,
@@ -345,6 +345,12 @@ func logCompletionFailure(ctx context.Context, msg string, err error, messages [
 // fournisseur : il peut contenir un écho du prompt, qu'on ne veut ni voir
 // remplir les journaux ni y accumuler du contenu utilisateur.
 const maxProviderErrorDetail = 2000
+
+// maxReasoningLogBytes borne l'extrait de raisonnement recopié dans les
+// journaux lorsqu'une complétion ne rend aucun contenu. Le raisonnement porte
+// des éléments de la conversation : on en journalise assez pour diagnostiquer,
+// pas assez pour en faire une copie du fil.
+const maxReasoningLogBytes = 500
 
 // providerErrorAttrs extrait d'une erreur OpenRouter ce que son message masque.
 //
@@ -378,15 +384,68 @@ func logEmptyCompletion(ctx context.Context, msg string, resp llm.ChatCompletion
 	// tool_calls distingue les deux causes d'un contenu vide : le modèle qui
 	// n'a rien à dire, et celui qui a préféré rappeler un outil — ce dernier
 	// cas n'est pas une réponse vide mais un refus de conclure.
+	reasoning := respReasoning(resp)
 	attrs := []any{
 		"iteration", iteration,
-		"reasoning_len", len(respReasoning(resp)),
+		"reasoning_len", len(reasoning),
 		"tool_calls", len(resp.ToolCalls()),
+	}
+	// Un extrait du raisonnement, borné : c'est lui qui dit si le modèle a
+	// réellement peu produit, ou s'il a rédigé sa réponse dans ce canal en
+	// laissant le contenu vide — deux causes que les seuls compteurs ne
+	// distinguent pas.
+	if reasoning != "" {
+		attrs = append(attrs, "reasoning_head", truncateUTF8(reasoning, maxReasoningLogBytes))
 	}
 	if usage := resp.Usage(); usage != nil {
 		attrs = append(attrs, "completion_tokens", usage.CompletionTokens(), "prompt_tokens", usage.PromptTokens())
 	}
 	slog.WarnContext(ctx, msg, attrs...)
+}
+
+// conclusionAttempt est une variante de la complétion de conclusion, tentée
+// lorsque la précédente n'a rien produit. label sert aux journaux.
+type conclusionAttempt struct {
+	label string
+	opts  []llm.ChatCompletionOptionFunc
+}
+
+// conclusionAttempts énumère, dans l'ordre, les façons de demander la réponse
+// finale — de la moins intrusive à la plus contraignante. Chacune répond à un
+// comportement observé en production, où un contenu vide n'a jamais la même
+// cause :
+//
+//  1. consigne textuelle seule : le cas normal. Interdire les outils au niveau
+//     du protocole dès ce stade ferait fuiter du balisage d'appel d'outil dans
+//     le texte chez certains modèles ;
+//  2. outils interdits : le modèle a ignoré la consigne et redemandé un outil
+//     (contenu vide + ToolCalls) — il n'est pas muet, il n'a pas essayé de
+//     répondre ;
+//  3. raisonnement désactivé : le modèle a tout produit dans son canal de
+//     raisonnement et rien dans le contenu. Lui retirer ce canal est le dernier
+//     moyen d'obtenir du texte.
+//
+// Chaque variante coûte un appel supplémentaire, mais seulement dans une
+// situation déjà dégradée où l'alternative est de ne rien rendre à
+// l'utilisateur.
+func conclusionAttempts(messages []llm.Message, tools []llm.Tool, budget int, reasoningEffort string) []conclusionAttempt {
+	base := []llm.ChatCompletionOptionFunc{
+		llm.WithMessages(messages...),
+		llm.WithTools(tools...),
+		llm.WithMaxCompletionTokens(budget),
+	}
+	with := func(extra ...llm.ChatCompletionOptionFunc) []llm.ChatCompletionOptionFunc {
+		opts := make([]llm.ChatCompletionOptionFunc, 0, len(base)+len(extra))
+		opts = append(opts, base...)
+		return append(opts, extra...)
+	}
+
+	disabled := false
+	return []conclusionAttempt{
+		{"consigne textuelle", with(reasoningOpt(reasoningEffort))},
+		{"outils interdits", with(llm.WithToolChoice(llm.ToolChoiceNone), reasoningOpt(reasoningEffort))},
+		{"raisonnement désactivé", with(llm.WithToolChoice(llm.ToolChoiceNone), llm.WithReasoning(&llm.ReasoningOptions{Enabled: &disabled}))},
+	}
 }
 
 // toolLoopLimits regroupe les bornes appliquées à une boucle d'outils. Elles
@@ -530,63 +589,33 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 			return
 		}
 		messages = append(messages, llm.NewMessage(llm.RoleUser, forceAnswerInstruction(ctx)))
-		resp, err := a.client.ChatCompletion(ctx,
-			llm.WithMessages(messages...),
-			llm.WithTools(tools...),
-			llm.WithMaxCompletionTokens(conclusionBudget),
-			reasoningOpt(reasoningEffort),
-		)
-		if err != nil {
-			logCompletionFailure(ctx, "échec de la complétion de conclusion", err, messages, iterations)
-			sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("réponse finale après clôture de la boucle d'outils (%s): %w", closeReason, err)})
-			return
-		}
-		if reasoning := respReasoning(resp); reasoning != "" {
-			if !sendOrCancel(ctx, out, port.ChatChunk{Reasoning: reasoning}) {
+
+		var content string
+		for _, attempt := range conclusionAttempts(messages, tools, conclusionBudget, reasoningEffort) {
+			resp, err := a.client.ChatCompletion(ctx, attempt.opts...)
+			if err != nil {
+				logCompletionFailure(ctx, "échec d'une complétion de conclusion ("+attempt.label+")", err, messages, iterations)
+				sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("réponse finale après clôture de la boucle d'outils (%s, %s): %w", closeReason, attempt.label, err)})
 				return
 			}
-		}
-		content := resp.Message().Content()
-		if strings.TrimSpace(content) == "" {
-			logEmptyCompletion(ctx, "réponse de conclusion vide", resp, iterations)
-
-			// Un contenu vide accompagné d'appels d'outils n'est pas un modèle
-			// muet : c'est un modèle qui a ignoré la consigne de conclusion et
-			// redemandé un outil. Le laisser dans cet état affiche « aucune
-			// réponse » alors qu'il n'a jamais essayé de répondre. On lui retire
-			// donc la possibilité au niveau du protocole — ToolChoiceNone n'est
-			// plus un choix de style ici, c'est le seul moyen d'obtenir du texte.
-			if len(resp.ToolCalls()) > 0 {
-				slog.WarnContext(ctx, "conclusion refusée par le modèle (nouvel appel d'outil), outils interdits pour la relance",
-					"tool_calls", len(resp.ToolCalls()))
-				resp, err = a.client.ChatCompletion(ctx,
-					llm.WithMessages(messages...),
-					llm.WithTools(tools...),
-					llm.WithToolChoice(llm.ToolChoiceNone),
-					llm.WithMaxCompletionTokens(conclusionBudget),
-					reasoningOpt(reasoningEffort),
-				)
-				if err != nil {
-					logCompletionFailure(ctx, "échec de la conclusion sans outils", err, messages, iterations)
-					sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("réponse finale sans outils après clôture de la boucle (%s): %w", closeReason, err)})
+			if reasoning := respReasoning(resp); reasoning != "" {
+				if !sendOrCancel(ctx, out, port.ChatChunk{Reasoning: reasoning}) {
 					return
 				}
-				if reasoning := respReasoning(resp); reasoning != "" {
-					if !sendOrCancel(ctx, out, port.ChatChunk{Reasoning: reasoning}) {
-						return
-					}
-				}
-				content = resp.Message().Content()
 			}
+			content = resp.Message().Content()
+			if strings.TrimSpace(content) != "" {
+				break
+			}
+			logEmptyCompletion(ctx, "conclusion sans contenu ("+attempt.label+")", resp, iterations)
 		}
 
 		if strings.TrimSpace(content) == "" {
-			// Le modèle n'a rien produit même privé d'outils : c'est un échec,
-			// pas une réponse. Le signaler comme tel donne à l'utilisateur un
-			// message juste, et au serveur une trace exploitable (cf.
+			// Aucune variante n'a rien tiré du modèle : c'est un échec, pas une
+			// réponse. Le signaler comme tel donne à l'utilisateur un message
+			// juste, et au serveur une trace exploitable (cf.
 			// handler.StreamReply, qui ne peut pas distinguer ce cas d'une
 			// génération réussie muette).
-			logEmptyCompletion(ctx, "réponse de conclusion vide malgré l'interdiction des outils", resp, iterations)
 			sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("le modèle n'a produit aucune réponse après clôture de la boucle d'outils (%s)", closeReason)})
 			return
 		}
