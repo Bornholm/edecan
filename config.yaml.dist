@@ -202,6 +202,27 @@ agents:
     # spontanément par le modèle reste néanmoins affiché). Sans effet sur un
     # modèle qui ne supporte pas le raisonnement.
     # reasoning_effort: medium
+    # Champs injectés tels quels dans le corps JSON de chaque requête de
+    # complétion de cet agent (chat, boucle d'outils, résumé de contexte,
+    # brouillon de ticket) : la porte de sortie pour les paramètres propres à
+    # un fournisseur qu'edecán ne modélise pas. Leur contenu n'est ni validé
+    # ni interprété ici — un champ inconnu du fournisseur est rejeté par lui.
+    #
+    # Seuls les providers `openai` et `mistral` les transmettent ; les déclarer
+    # pour un autre provoque une erreur au chargement, plutôt qu'un réglage
+    # inopérant en silence. L'API d'OpenRouter étant compatible OpenAI, un
+    # agent OpenRouter qui a besoin de ce mécanisme se déclare donc avec
+    # `provider: openai` et `base_url: https://openrouter.ai/api/v1`.
+    #
+    # Exemple : l'auto-router d'OpenRouter (`model: openrouter/auto`), qui
+    # choisit le modèle par bande de coût
+    # (https://openrouter.ai/docs/guides/routing/routers/auto-router).
+    # extra_fields:
+    #   plugins:
+    #     - id: auto-router
+    #       # low | medium | high | xhigh | max
+    #       cost_tier: medium
+    #       allowed_models: ["anthropic/*", "openai/gpt-5.1"]
     mcp_servers:
       - name: documentation-interne
         type: http

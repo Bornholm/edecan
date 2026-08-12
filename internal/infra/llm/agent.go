@@ -102,7 +102,7 @@ func (a *ChatAgent) StreamReply(ctx context.Context, agent model.Agent, history 
 	messages := toLLMMessages(ctx, agent.SystemPrompt, len(agent.MCPServers) > 0, history)
 
 	if len(agent.MCPServers) == 0 {
-		return a.streamPlain(ctx, messages, agent.MaxCompletionTokens, agent.ReasoningEffort)
+		return a.streamPlain(ctx, messages, agent.MaxCompletionTokens, agent.ReasoningEffort, agent.ExtraFields)
 	}
 
 	tools, err := a.toolsForSession(ctx, agent.MCPServers)
@@ -116,6 +116,7 @@ func (a *ChatAgent) StreamReply(ctx context.Context, agent model.Agent, history 
 		maxToolResultBytes:  agent.MaxToolResultBytes,
 		maxToolContextBytes: agent.MaxToolContextBytes,
 		reasoningEffort:     agent.ReasoningEffort,
+		extraFields:         agent.ExtraFields,
 	})
 }
 
@@ -128,6 +129,19 @@ func reasoningOpt(effort string) llm.ChatCompletionOptionFunc {
 		return func(*llm.ChatCompletionOptions) {}
 	}
 	return llm.WithReasoning(llm.NewReasoningOptions(llm.ReasoningEffort(effort)))
+}
+
+// extraFieldsOpt retourne l'option injectant les champs supplémentaires de
+// l'agent dans le corps de la requête, ou une option neutre si l'agent n'en
+// déclare pas. Ces champs accompagnent *toutes* les complétions de l'agent
+// (chat, boucle d'outils, conclusion, résumé, brouillon de ticket) : un
+// paramètre de routage comme le `cost_tier` de l'auto-router d'OpenRouter n'a
+// de sens que s'il vaut aussi pour les requêtes que l'utilisateur ne voit pas.
+func extraFieldsOpt(fields map[string]any) llm.ChatCompletionOptionFunc {
+	if len(fields) == 0 {
+		return func(*llm.ChatCompletionOptions) {}
+	}
+	return llm.WithExtraFields(fields)
 }
 
 // deltaReasoning extrait le fragment de raisonnement d'un delta de streaming,
@@ -205,8 +219,8 @@ func (a *ChatAgent) ForgetSession(sessionID string) {
 	}
 }
 
-func (a *ChatAgent) streamPlain(ctx context.Context, messages []llm.Message, maxCompletionTokens int, reasoningEffort string) (<-chan port.ChatChunk, error) {
-	stream, err := a.client.ChatCompletionStream(ctx, llm.WithMessages(messages...), llm.WithMaxCompletionTokens(maxCompletionTokens), reasoningOpt(reasoningEffort))
+func (a *ChatAgent) streamPlain(ctx context.Context, messages []llm.Message, maxCompletionTokens int, reasoningEffort string, extraFields map[string]any) (<-chan port.ChatChunk, error) {
+	stream, err := a.client.ChatCompletionStream(ctx, llm.WithMessages(messages...), llm.WithMaxCompletionTokens(maxCompletionTokens), reasoningOpt(reasoningEffort), extraFieldsOpt(extraFields))
 	if err != nil {
 		return nil, fmt.Errorf("démarrage du streaming LLM: %w", err)
 	}
@@ -410,10 +424,17 @@ type conclusionAttempt struct {
 	opts  []llm.ChatCompletionOptionFunc
 }
 
-// conclusionAttempts énumère, dans l'ordre, les façons de demander la réponse
-// finale — de la moins intrusive à la plus contraignante. Chacune répond à un
-// comportement observé en production, où un contenu vide n'a jamais la même
-// cause :
+// Libellés des variantes de conclusion, qui servent aussi à les réordonner
+// selon le symptôme observé (cf. orderFallbacks).
+const (
+	attemptTextualInstruction = "consigne textuelle"
+	attemptToolsForbidden     = "outils interdits"
+	attemptReasoningDisabled  = "raisonnement désactivé"
+)
+
+// conclusionAttempts énumère les façons de demander la réponse finale — de la
+// moins intrusive à la plus contraignante. Chacune répond à un comportement
+// observé en production, où un contenu vide n'a jamais la même cause :
 //
 //  1. consigne textuelle seule : le cas normal. Interdire les outils au niveau
 //     du protocole dès ce stade ferait fuiter du balisage d'appel d'outil dans
@@ -421,18 +442,20 @@ type conclusionAttempt struct {
 //  2. outils interdits : le modèle a ignoré la consigne et redemandé un outil
 //     (contenu vide + ToolCalls) — il n'est pas muet, il n'a pas essayé de
 //     répondre ;
-//  3. raisonnement désactivé : le modèle a tout produit dans son canal de
-//     raisonnement et rien dans le contenu. Lui retirer ce canal est le dernier
-//     moyen d'obtenir du texte.
+//  3. raisonnement désactivé : le modèle a rédigé sa réponse dans son canal de
+//     raisonnement et laissé le contenu vide (mesuré avec mimo-v2.5 : le
+//     raisonnement portait la réponse attendue, mot pour mot). Lui retirer ce
+//     canal est alors le seul moyen d'obtenir du texte.
 //
-// Chaque variante coûte un appel supplémentaire, mais seulement dans une
-// situation déjà dégradée où l'alternative est de ne rien rendre à
-// l'utilisateur.
-func conclusionAttempts(messages []llm.Message, tools []llm.Tool, budget int, reasoningEffort string) []conclusionAttempt {
+// L'ordre des deux replis n'est pas figé : orderFallbacks place en tête celui
+// que le symptôme désigne. Chaque variante coûte une complétion — de l'ordre de
+// 40 secondes en production —, donc en essayer une pour rien se voit.
+func conclusionAttempts(messages []llm.Message, tools []llm.Tool, budget int, reasoningEffort string, extraFields map[string]any) []conclusionAttempt {
 	base := []llm.ChatCompletionOptionFunc{
 		llm.WithMessages(messages...),
 		llm.WithTools(tools...),
 		llm.WithMaxCompletionTokens(budget),
+		extraFieldsOpt(extraFields),
 	}
 	with := func(extra ...llm.ChatCompletionOptionFunc) []llm.ChatCompletionOptionFunc {
 		opts := make([]llm.ChatCompletionOptionFunc, 0, len(base)+len(extra))
@@ -442,9 +465,28 @@ func conclusionAttempts(messages []llm.Message, tools []llm.Tool, budget int, re
 
 	disabled := false
 	return []conclusionAttempt{
-		{"consigne textuelle", with(reasoningOpt(reasoningEffort))},
-		{"outils interdits", with(llm.WithToolChoice(llm.ToolChoiceNone), reasoningOpt(reasoningEffort))},
-		{"raisonnement désactivé", with(llm.WithToolChoice(llm.ToolChoiceNone), llm.WithReasoning(&llm.ReasoningOptions{Enabled: &disabled}))},
+		{attemptTextualInstruction, with(reasoningOpt(reasoningEffort))},
+		{attemptToolsForbidden, with(llm.WithToolChoice(llm.ToolChoiceNone), reasoningOpt(reasoningEffort))},
+		{attemptReasoningDisabled, with(llm.WithToolChoice(llm.ToolChoiceNone), llm.WithReasoning(&llm.ReasoningOptions{Enabled: &disabled}))},
+	}
+}
+
+// orderFallbacks remonte en tête des variantes restantes celle que le symptôme
+// du contenu vide désigne : un appel d'outil trahit un refus de conclure, un
+// raisonnement livré seul trahit un canal de raisonnement qui a absorbé la
+// réponse. Les autres variantes restent tentées ensuite — on ne fait que leur
+// éviter de passer en premier pour rien, une complétion inutile se payant en
+// dizaines de secondes d'attente pour l'utilisateur.
+func orderFallbacks(rest []conclusionAttempt, resp llm.ChatCompletionResponse) {
+	want := attemptToolsForbidden
+	if len(resp.ToolCalls()) == 0 && respReasoning(resp) != "" {
+		want = attemptReasoningDisabled
+	}
+	for i := range rest {
+		if rest[i].label == want {
+			rest[0], rest[i] = rest[i], rest[0]
+			return
+		}
 	}
 }
 
@@ -459,6 +501,9 @@ type toolLoopLimits struct {
 	maxToolResultBytes  int
 	maxToolContextBytes int
 	reasoningEffort     string
+	// extraFields accompagne chaque complétion de la boucle, y compris celles
+	// de conclusion (cf. extraFieldsOpt).
+	extraFields map[string]any
 }
 
 // streamWithTools résout les appels d'outils par itérations successives de
@@ -515,6 +560,7 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 				llm.WithToolChoice(llm.ToolChoiceAuto),
 				llm.WithMaxCompletionTokens(maxCompletionTokens),
 				reasoningOpt(reasoningEffort),
+				extraFieldsOpt(limits.extraFields),
 			)
 			if err != nil {
 				logCompletionFailure(ctx, "échec d'une complétion de la boucle d'outils", err, messages, i)
@@ -591,7 +637,8 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 		messages = append(messages, llm.NewMessage(llm.RoleUser, forceAnswerInstruction(ctx)))
 
 		var content string
-		for _, attempt := range conclusionAttempts(messages, tools, conclusionBudget, reasoningEffort) {
+		attempts := conclusionAttempts(messages, tools, conclusionBudget, reasoningEffort, limits.extraFields)
+		for i, attempt := range attempts {
 			resp, err := a.client.ChatCompletion(ctx, attempt.opts...)
 			if err != nil {
 				logCompletionFailure(ctx, "échec d'une complétion de conclusion ("+attempt.label+")", err, messages, iterations)
@@ -608,6 +655,10 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 				break
 			}
 			logEmptyCompletion(ctx, "conclusion sans contenu ("+attempt.label+")", resp, iterations)
+			// Le symptôme de cet échec désigne le repli à tenter en premier.
+			if i+1 < len(attempts) {
+				orderFallbacks(attempts[i+1:], resp)
+			}
 		}
 
 		if strings.TrimSpace(content) == "" {
@@ -831,7 +882,7 @@ func (a *ChatAgent) Summarize(ctx context.Context, agent model.Agent, history []
 	messages := toLLMMessages(ctx, agent.SystemPrompt, false, model.ConversationOnly(history))
 	messages = append(messages, llm.NewMessage(llm.RoleUser, i18n.T(ctx, "prompt.summary")))
 
-	resp, err := a.client.ChatCompletion(ctx, llm.WithMessages(messages...))
+	resp, err := a.client.ChatCompletion(ctx, llm.WithMessages(messages...), extraFieldsOpt(agent.ExtraFields))
 	if err != nil {
 		return "", fmt.Errorf("génération du résumé: %w", err)
 	}
@@ -850,7 +901,7 @@ func (a *ChatAgent) DraftTicket(ctx context.Context, agent model.Agent, history 
 	messages := toLLMMessages(ctx, agent.SystemPrompt, false, model.ConversationOnly(history))
 	messages = append(messages, llm.NewMessage(llm.RoleUser, draftInstruction(ctx, candidates)))
 
-	resp, err := a.client.ChatCompletion(ctx, llm.WithMessages(messages...))
+	resp, err := a.client.ChatCompletion(ctx, llm.WithMessages(messages...), extraFieldsOpt(agent.ExtraFields))
 	if err != nil {
 		return "", "", "", fmt.Errorf("génération du brouillon de ticket: %w", err)
 	}

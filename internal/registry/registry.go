@@ -248,6 +248,7 @@ func agentFromConfig(a config.AgentConfig) model.Agent {
 		MaxToolResultBytes:     maxToolResultBytes,
 		MaxToolContextBytes:    maxToolContextBytes,
 		ReasoningEffort:        a.ReasoningEffort,
+		ExtraFields:            a.ExtraFields,
 	}
 }
 

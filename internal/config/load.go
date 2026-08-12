@@ -139,6 +139,12 @@ func (c *Config) Validate() error {
 		if a.APIKey == "" {
 			return fmt.Errorf("agent %q: api_key requis", a.Name)
 		}
+		if len(a.ExtraFields) > 0 && !slices.Contains(providersWithExtraFields, a.Provider) {
+			return fmt.Errorf(
+				"agent %q: extra_fields n'est pas transmis par le provider %q (providers supportés : %v) ; pour OpenRouter, utiliser provider \"openai\" avec base_url https://openrouter.ai/api/v1",
+				a.Name, a.Provider, providersWithExtraFields,
+			)
+		}
 		if err := validateMCPServers(fmt.Sprintf("agent %q", a.Name), a.MCPServers); err != nil {
 			return err
 		}

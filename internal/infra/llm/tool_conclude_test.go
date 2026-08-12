@@ -122,7 +122,7 @@ func TestStreamWithToolsErrorsOnEmptyConclusion(t *testing.T) {
 	// Une complétion de boucle (vide, qui la clôt) puis chaque variante de
 	// conclusion, toutes vides : l'erreur n'est émise qu'après les avoir
 	// épuisées.
-	if want := 1 + len(conclusionAttempts(nil, nil, 0, "")); client.completions != want {
+	if want := 1 + len(conclusionAttempts(nil, nil, 0, "", nil)); client.completions != want {
 		t.Fatalf("attendu %d complétions, obtenu %d", want, client.completions)
 	}
 }

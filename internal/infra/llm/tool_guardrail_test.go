@@ -344,3 +344,69 @@ func TestStreamWithToolsForbidsToolsWhenConclusionRefused(t *testing.T) {
 		t.Fatalf("réponse de relance attendue, obtenu %q", content)
 	}
 }
+
+// reasoningOnlyClient reproduit le comportement mesuré avec mimo-v2.5 : à la
+// consigne de conclusion, le modèle rédige dans son canal de raisonnement et
+// laisse le contenu vide. Il ne répond que lorsque ce canal lui est retiré.
+type reasoningOnlyClient struct {
+	conclusionCalls int
+}
+
+func (c *reasoningOnlyClient) ChatCompletion(ctx context.Context, funcs ...llm.ChatCompletionOptionFunc) (llm.ChatCompletionResponse, error) {
+	opts := &llm.ChatCompletionOptions{}
+	for _, fn := range funcs {
+		fn(opts)
+	}
+	concluding := len(opts.Messages) > 0 && opts.Messages[len(opts.Messages)-1].Content() == forceAnswerInstruction(ctx)
+	if !concluding {
+		return toolCallResponse(), nil
+	}
+
+	c.conclusionCalls++
+	if opts.Reasoning != nil && opts.Reasoning.Enabled != nil && !*opts.Reasoning.Enabled {
+		return stubResponse{content: "je n'ai pas trouvé cette procédure"}, nil
+	}
+	// Raisonnement fourni, contenu vide, aucun appel d'outil.
+	return reasoningResponse{reasoning: "The user is asking about..."}, nil
+}
+
+func (c *reasoningOnlyClient) ChatCompletionStream(ctx context.Context, funcs ...llm.ChatCompletionOptionFunc) (<-chan llm.StreamChunk, error) {
+	panic("non utilisé")
+}
+
+func (c *reasoningOnlyClient) Embeddings(ctx context.Context, inputs []string, funcs ...llm.EmbeddingsOptionFunc) (llm.EmbeddingsResponse, error) {
+	panic("non utilisé")
+}
+
+func (c *reasoningOnlyClient) Transcription(ctx context.Context, audio []byte, funcs ...llm.TranscriptionOptionFunc) (llm.TranscriptionResponse, error) {
+	panic("non utilisé")
+}
+
+// TestStreamWithToolsSkipsIrrelevantFallback : un contenu vide accompagné d'un
+// raisonnement mais d'aucun appel d'outil désigne le canal de raisonnement. La
+// variante « outils interdits » ne changerait rien et ne doit pas être tentée
+// en premier : chaque complétion inutile se paie en dizaines de secondes.
+func TestStreamWithToolsSkipsIrrelevantFallback(t *testing.T) {
+	client := &reasoningOnlyClient{}
+	agent := NewChatAgent(client)
+
+	ch, err := agent.streamWithTools(context.Background(),
+		[]llm.Message{llm.NewMessage(llm.RoleUser, "cherche")},
+		[]llm.Tool{stubTool("aucun résultat", nil)},
+		toolLoopLimits{maxCompletionTokens: 256, maxIterations: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content, gotErr := drainChunks(t, ch)
+
+	if gotErr {
+		t.Fatal("le repli doit produire une réponse, pas une erreur")
+	}
+	if content != "je n'ai pas trouvé cette procédure" {
+		t.Fatalf("réponse du repli attendue, obtenu %q", content)
+	}
+	if client.conclusionCalls != 2 {
+		t.Fatalf("attendu 2 conclusions (consigne puis raisonnement désactivé), obtenu %d", client.conclusionCalls)
+	}
+}

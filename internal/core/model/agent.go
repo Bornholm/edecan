@@ -68,4 +68,10 @@ type Agent struct {
 	// Vide ⇒ non demandé, mais un raisonnement spontanément renvoyé par le
 	// modèle reste affiché (cf. config.AgentConfig.ReasoningEffort).
 	ReasoningEffort string
+	// ExtraFields est injecté tel quel dans le corps de chaque requête de
+	// complétion, pour les paramètres propres à un fournisseur qu'edecán ne
+	// modélise pas (ex. le bloc `plugins` de l'auto-router d'OpenRouter et son
+	// `cost_tier`). Nil ⇒ rien n'est ajouté
+	// (cf. config.AgentConfig.ExtraFields).
+	ExtraFields map[string]any
 }

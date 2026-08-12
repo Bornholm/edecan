@@ -257,7 +257,25 @@ type AgentConfig struct {
 	// non demandé (un raisonnement spontané reste néanmoins affiché). Sans effet
 	// sur un modèle qui ne supporte pas le raisonnement.
 	ReasoningEffort string `yaml:"reasoning_effort"`
+	// ExtraFields injecte des champs supplémentaires, tels quels, dans le corps
+	// JSON de chaque requête de complétion — la porte de sortie pour les
+	// paramètres propres à un fournisseur qu'edecán ne modélise pas (ex. le
+	// bloc `plugins` de l'auto-router d'OpenRouter, qui porte `cost_tier`).
+	// Leur contenu n'est ni validé ni interprété : un champ inconnu du
+	// fournisseur est rejeté par lui, pas ici.
+	//
+	// Seuls les providers « openai » et « mistral » transmettent ces champs
+	// (cf. genai llm.WithExtraFields) ; Validate refuse la combinaison avec un
+	// autre provider plutôt que de les laisser disparaître silencieusement.
+	// Pour OpenRouter, passer par provider « openai » + base_url
+	// https://openrouter.ai/api/v1, son API étant compatible.
+	ExtraFields map[string]any `yaml:"extra_fields"`
 }
+
+// providersWithExtraFields énumère les providers dont l'adaptateur genai
+// recopie AgentConfig.ExtraFields dans le corps de la requête. Les autres les
+// ignorent : les accepter en configuration ferait croire à un réglage actif.
+var providersWithExtraFields = []string{"openai", "mistral"}
 
 // DefaultMaxCompletionTokens est la borne appliquée quand AgentConfig.MaxCompletionTokens
 // n'est pas renseignée dans le YAML.
