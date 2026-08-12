@@ -53,6 +53,11 @@ type Agent struct {
 	// avec une réponse dégradée plutôt que de pendre indéfiniment). 0 ⇒ pas de
 	// borne (cf. config.AgentConfig.ToolTimeoutSeconds).
 	ToolTimeout time.Duration
+	// MaxToolResultBytes borne le texte qu'un appel d'outil peut injecter dans
+	// le contexte du modèle ; au delà, le résultat est coupé et sa troncature
+	// signalée au modèle. 0 ou négatif ⇒ aucune borne
+	// (cf. config.AgentConfig.MaxToolResultBytes).
+	MaxToolResultBytes int
 	// ReasoningEffort, s'il est non vide, demande au modèle d'exposer son
 	// raisonnement au niveau d'effort donné (minimal|low|medium|high|xhigh).
 	// Vide ⇒ non demandé, mais un raisonnement spontanément renvoyé par le

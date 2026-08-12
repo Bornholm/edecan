@@ -236,6 +236,14 @@ type AgentConfig struct {
 	// l'appel est abandonné et signalé comme échoué, l'agent poursuivant avec
 	// une réponse dégradée. 0 (défaut) ⇒ DefaultToolTimeoutSeconds.
 	ToolTimeoutSeconds int `yaml:"tool_timeout_seconds"`
+	// MaxToolResultBytes borne le texte qu'un seul appel d'outil peut injecter
+	// dans le contexte du modèle — garde-fou contre un serveur MCP verbeux (une
+	// recherche qui rend des fichiers entiers) dont les résultats accumulés
+	// évincent la réponse elle-même du budget de complétion. Au delà, le
+	// résultat est coupé et sa troncature signalée au modèle, qui peut alors
+	// affiner sa requête. 0 (défaut) ⇒ DefaultMaxToolResultBytes ; négatif ⇒
+	// aucune borne.
+	MaxToolResultBytes int `yaml:"max_tool_result_bytes"`
 	// ReasoningEffort demande au modèle d'exposer son raisonnement au niveau
 	// d'effort indiqué : minimal | low | medium | high | xhigh. Vide (défaut) ⇒
 	// non demandé (un raisonnement spontané reste néanmoins affiché). Sans effet
@@ -250,6 +258,13 @@ const DefaultMaxCompletionTokens = 1024
 // DefaultMaxSequentialToolCalls est la borne appliquée quand
 // AgentConfig.MaxSequentialToolCalls n'est pas renseignée dans le YAML.
 const DefaultMaxSequentialToolCalls = 3
+
+// DefaultMaxToolResultBytes est la borne appliquée quand
+// AgentConfig.MaxToolResultBytes n'est pas renseignée dans le YAML. 16 Ko
+// laissent passer un résultat de recherche substantiel (quelques extraits de
+// code avec leur contexte) sans qu'une poignée d'appels ne suffise à saturer
+// la fenêtre du modèle.
+const DefaultMaxToolResultBytes = 16 * 1024
 
 // Valeurs par défaut des réglages de résilience du streaming, appliquées
 // quand le YAML ne les renseigne pas (fail-safe : ne casse aucune config

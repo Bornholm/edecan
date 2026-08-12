@@ -18,6 +18,13 @@ import (
 	"edecan/internal/i18n"
 )
 
+// resumeGraceDelay borne l'attente d'une génération encore inscrite au registre
+// lorsqu'un flux SSE se rouvre sur la même session : le temps qu'elle finisse
+// de persister sa réponse, pas davantage. Au-delà, on considère qu'un autre
+// client la consomme toujours et on ouvre le nouveau flux comme avant — la
+// génération restante sera supplantée par l'inscription au registre.
+const resumeGraceDelay = 2 * time.Second
+
 func parseSessionID(s string) (model.SessionID, error) {
 	v, err := strconv.ParseUint(s, 10, 64)
 	if err != nil {
@@ -462,6 +469,29 @@ func (h *Handlers) StreamReply(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
+	// Reprise après coupure : l'extension SSE se reconnecte d'elle-même quand
+	// le flux tombe (proxy, réseau, onglet en veille) et rappelle cette route.
+	// Sans garde, chaque reconnexion relance une génération complète — sur un
+	// agent outillé, plusieurs minutes d'appels MCP et autant de tokens, pour
+	// une réponse peut-être déjà en base. On laisse d'abord à la génération
+	// interrompue le temps de finir de se persister, puis on rend la réponse
+	// existante s'il y en a une. Un échec ne laissant aucune trace, une relance
+	// légitime (bouton « Réessayer ») n'est jamais court-circuitée.
+	if previous := h.generations.current(sessionID); previous != nil {
+		waitCtx, waitCancel := context.WithTimeout(reqCtx, resumeGraceDelay)
+		previous.wait(waitCtx)
+		waitCancel()
+	}
+	if reply, err := h.ChatService.LastAssistantReply(reqCtx, sessionID, user.ID); err != nil {
+		h.Logger.ErrorContext(reqCtx, "lecture de la dernière réponse avant ouverture du flux", "session_id", sessionID, "error", err)
+	} else if reply != nil {
+		h.Logger.InfoContext(reqCtx, "flux SSE rouvert sur une réponse déjà produite, génération non relancée", "session_id", sessionID)
+		writeStreamStatus(w, flusher, r, "", false)
+		writeAssistantFragment(w, flusher, r, reply.Content, reply.Reasoning, nil, false)
+		writeSSE(w, flusher, "done", "ok")
+		return
+	}
+
 	// Timeout global de génération : dérive du contexte de la requête, donc une
 	// déconnexion client l'annule aussi. defer cancel() garantit que la
 	// goroutine productrice de StreamAssistantReply est bien libérée.
@@ -569,6 +599,17 @@ loop:
 		return
 	}
 
+	// Dépassement du délai de génération : à l'expiration, deux cas du select
+	// sont prêts en même temps — ctx.Done() et la fermeture du canal par
+	// l'agent, qui réagit à la même annulation. Go en choisit un au hasard, et
+	// la fermeture du canal gagne le plus souvent (l'agent est déjà en train de
+	// rendre la main). Sans cette reprise, un timeout s'affiche alors comme
+	// « aucune réponse produite », message qui envoie l'utilisateur réessayer
+	// une génération qui échouera de la même façon.
+	if fatalErr == nil && ctx.Err() != nil && reqCtx.Err() == nil {
+		fatalErr = ctx.Err()
+	}
+
 	if fatalErr != nil {
 		h.Logger.ErrorContext(ctx, "streaming LLM interrompu", "error", fatalErr)
 		writeStreamStatus(w, flusher, r, "", false)
@@ -580,7 +621,11 @@ loop:
 	writeStreamStatus(w, flusher, r, "", false)
 	if content.Len() == 0 {
 		// Fin propre mais aucune réponse produite : on n'a rien à persister,
-		// mieux vaut proposer un retry qu'une bulle vide.
+		// mieux vaut proposer un retry qu'une bulle vide. Ce chemin était
+		// jusqu'ici parfaitement silencieux côté serveur — l'encart apparaissait
+		// en production sans la moindre ligne de log pour l'expliquer.
+		h.Logger.WarnContext(ctx, "génération terminée sans contenu",
+			"session_id", sessionID, "tool_turns", len(toolTurns), "tools", len(tools), "reasoning_len", reasoning.Len())
 		writeStreamError(w, flusher, r, slug, sessionIDStr, i18n.T(ctx, "stream.error_empty"))
 		writeSSE(w, flusher, "done", "erreur")
 		return

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bornholm/genai/llm"
 
@@ -106,7 +107,13 @@ func (a *ChatAgent) StreamReply(ctx context.Context, agent model.Agent, history 
 	if err != nil {
 		return nil, fmt.Errorf("connexion aux serveurs MCP: %w", err)
 	}
-	return a.streamWithTools(ctx, messages, tools, agent.MaxCompletionTokens, agent.MaxSequentialToolCalls, agent.ToolTimeout, agent.ReasoningEffort)
+	return a.streamWithTools(ctx, messages, tools, toolLoopLimits{
+		maxCompletionTokens: agent.MaxCompletionTokens,
+		maxIterations:       agent.MaxSequentialToolCalls,
+		toolTimeout:         agent.ToolTimeout,
+		maxToolResultBytes:  agent.MaxToolResultBytes,
+		reasoningEffort:     agent.ReasoningEffort,
+	})
 }
 
 // reasoningOpt retourne l'option de complétion activant le raisonnement au
@@ -244,22 +251,120 @@ func (a *ChatAgent) streamPlain(ctx context.Context, messages []llm.Message, max
 	return out, nil
 }
 
+// concludeMargin est le temps réservé, sur le budget de génération, pour que
+// l'agent formule sa réponse une fois la boucle d'outils close. Sans cette
+// réserve, une boucle d'outils gourmande consomme tout le budget puis meurt
+// sèchement à la deadline : le travail des outils est perdu et l'utilisateur
+// n'obtient rien. Elle est plafonnée au quart du budget restant, pour rester
+// sensée quand le timeout de génération est court (tests, petites instances).
+const concludeMargin = 20 * time.Second
+
+// minConclusionTokens est le budget de complétion garanti à la réponse finale,
+// quand bien même l'agent serait configuré plus bas.
+//
+// max_completion_tokens est réglé pour des réponses de chat brèves, sur un
+// contexte court. La conclusion arrive dans la situation inverse : contexte
+// gonflé par les résultats d'outils, et — sur un modèle à raisonnement — un
+// budget partagé entre le raisonnement et le texte. Un plafond serré y est
+// intégralement consommé par le premier, et le modèle rend une réponse vide
+// après avoir pourtant tout collecté. On ne laisse donc pas la conclusion sous
+// ce plancher : c'est le seul moment où le modèle doit impérativement écrire
+// pour l'utilisateur.
+const minConclusionTokens = 2048
+
+// conclusionTokens retourne le budget de complétion de la réponse finale : le
+// plafond configuré, relevé au plancher s'il est plus bas.
+func conclusionTokens(maxCompletionTokens int) int {
+	if maxCompletionTokens < minConclusionTokens {
+		return minConclusionTokens
+	}
+	return maxCompletionTokens
+}
+
+// conclusionMargin calcule la réserve de conclusion effective pour ce
+// contexte. 0 si le contexte n'a pas de deadline : rien à réserver.
+func conclusionMargin(ctx context.Context) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return 0
+	}
+	margin := concludeMargin
+	if quarter := time.Until(deadline) / 4; quarter < margin {
+		margin = quarter
+	}
+	return margin
+}
+
+// deadlineWithin indique qu'il reste moins de margin avant l'expiration du
+// contexte — signal d'arrêt de la boucle d'outils au profit de la conclusion.
+func deadlineWithin(ctx context.Context, margin time.Duration) bool {
+	if margin <= 0 {
+		return false
+	}
+	deadline, ok := ctx.Deadline()
+	return ok && time.Until(deadline) <= margin
+}
+
+// logEmptyCompletion journalise une complétion sans contenu, avec ce qui
+// permet d'en identifier la cause a posteriori : un nombre de tokens de
+// complétion collé au plafond configuré désigne un budget entièrement
+// consommé par le raisonnement, un compte nul un refus ou une erreur muette
+// du fournisseur.
+func logEmptyCompletion(ctx context.Context, msg string, resp llm.ChatCompletionResponse, iteration int) {
+	attrs := []any{"iteration", iteration, "reasoning_len", len(respReasoning(resp))}
+	if usage := resp.Usage(); usage != nil {
+		attrs = append(attrs, "completion_tokens", usage.CompletionTokens(), "prompt_tokens", usage.PromptTokens())
+	}
+	slog.WarnContext(ctx, msg, attrs...)
+}
+
+// toolLoopLimits regroupe les bornes appliquées à une boucle d'outils. Elles
+// proviennent toutes de la configuration de l'agent (cf. model.Agent) et sont
+// passées ensemble plutôt qu'en paramètres positionnels : elles se ressemblent
+// trop pour qu'un ordre d'appel reste sûr.
+type toolLoopLimits struct {
+	maxCompletionTokens int
+	maxIterations       int
+	toolTimeout         time.Duration
+	maxToolResultBytes  int
+	reasoningEffort     string
+}
+
 // streamWithTools résout les appels d'outils par itérations successives de
 // complétion non streamée (cf. StreamReply), puis livre la réponse finale en
 // un seul fragment de contenu suivi du fragment Done.
 //
-// maxIterations borne le nombre d'allers-retours outil↔LLM enchaînés. Une
-// fois ce plafond atteint sans que le modèle n'ait produit de réponse
-// textuelle, une dernière complétion est demandée en interdisant tout nouvel
-// appel d'outil (ToolChoiceNone) : l'agent doit répondre à l'utilisateur à
-// partir du contexte déjà collecté, plutôt que de renvoyer une erreur ou de
-// continuer à appeler des outils indéfiniment.
-func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message, tools []llm.Tool, maxCompletionTokens, maxIterations int, toolTimeout time.Duration, reasoningEffort string) (<-chan port.ChatChunk, error) {
+// La boucle est close par trois conditions, toutes traitées de la même façon —
+// une dernière complétion précédée d'une consigne de conclusion (cf.
+// forceAnswerInstruction), l'agent devant répondre à partir du contexte déjà
+// collecté plutôt que de continuer :
+//   - maxIterations, le plafond d'allers-retours outil↔LLM enchaînés ;
+//   - la deadline du contexte approchant (cf. concludeMargin) — un agent qui
+//     enchaîne les recherches ne doit pas se faire couper sans rien rendre ;
+//   - une réponse vide du modèle, qui sans cela remonterait au handler comme
+//     une génération réussie sans contenu (encart « aucune réponse produite »
+//     trompeur, et aucune trace côté serveur).
+func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message, tools []llm.Tool, limits toolLoopLimits) (<-chan port.ChatChunk, error) {
+	maxCompletionTokens, maxIterations := limits.maxCompletionTokens, limits.maxIterations
+	toolTimeout, reasoningEffort := limits.toolTimeout, limits.reasoningEffort
+
 	out := make(chan port.ChatChunk)
 	go func() {
 		defer close(out)
 
+		margin := conclusionMargin(ctx)
+		// Raison de sortie de boucle, journalisée avec la conclusion : c'est
+		// elle qui distingue, dans les logs de production, un agent qui tourne
+		// en rond d'un agent coupé par le temps ou d'un modèle muet.
+		closeReason := "plafond d'appels d'outils atteint"
+		iterations := 0
+
 		for i := 0; i < maxIterations; i++ {
+			iterations = i
+			if deadlineWithin(ctx, margin) {
+				closeReason = "budget de génération bientôt épuisé"
+				break
+			}
 			// Avant chaque complétion pouvant appeler des outils, l'agent
 			// « réfléchit » (résolution non streamée, potentiellement lente).
 			if !sendOrCancel(ctx, out, port.ChatChunk{Stage: port.StageThinking}) {
@@ -288,10 +393,21 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 			toolCalls := resp.ToolCalls()
 			slog.DebugContext(ctx, "réponse LLM avec outils", "iteration", i, "tools_proposed", len(tools), "tool_calls", len(toolCalls))
 			if len(toolCalls) == 0 {
+				content := resp.Message().Content()
+				if strings.TrimSpace(content) == "" {
+					// Le modèle a rendu la main sans rien dire : typiquement un
+					// budget de complétion entièrement consommé par le
+					// raisonnement. Une consigne de conclusion explicite lui
+					// donne une seconde chance, plutôt que de livrer un
+					// contenu vide au handler.
+					logEmptyCompletion(ctx, "réponse vide du modèle dans la boucle d'outils", resp, i)
+					closeReason = "réponse vide du modèle"
+					break
+				}
 				if !sendOrCancel(ctx, out, port.ChatChunk{Stage: port.StageGenerating}) {
 					return
 				}
-				if !sendOrCancel(ctx, out, port.ChatChunk{Content: resp.Message().Content()}) {
+				if !sendOrCancel(ctx, out, port.ChatChunk{Content: content}) {
 					return
 				}
 				sendOrCancel(ctx, out, port.ChatChunk{Done: true})
@@ -301,7 +417,7 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 			messages = append(messages, llm.NewToolCallsMessage(toolCalls...))
 			turn := []model.Message{toolCallsRecord(toolCalls)}
 			for _, tc := range toolCalls {
-				toolMsg, ok := a.runToolCall(ctx, out, tc, tools, toolTimeout)
+				toolMsg, ok := a.runToolCall(ctx, out, tc, tools, toolTimeout, limits.maxToolResultBytes)
 				if !ok {
 					// ctx annulé pendant l'envoi d'un fragment : on arrête.
 					return
@@ -317,12 +433,15 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 			}
 		}
 
-		// Plafond d'appels d'outils atteint : plutôt que d'interdire les outils
-		// au niveau du protocole (ToolChoiceNone, source de fuites de balisage
+		// Boucle close sans réponse : plutôt que d'interdire les outils au
+		// niveau du protocole (ToolChoiceNone, source de fuites de balisage
 		// chez certains modèles), on réécrit l'historique en y injectant une
 		// consigne de conclusion, puis on laisse l'agent formuler sa réponse
 		// (dégradée si besoin) à partir de ce qu'il a collecté.
-		slog.WarnContext(ctx, "plafond d'appels d'outils atteint, consigne de conclusion injectée", "max_iterations", maxIterations)
+		conclusionBudget := conclusionTokens(maxCompletionTokens)
+		slog.WarnContext(ctx, "boucle d'outils close sans réponse, consigne de conclusion injectée",
+			"reason", closeReason, "iterations", iterations, "max_iterations", maxIterations,
+			"completion_tokens", conclusionBudget)
 		if !sendOrCancel(ctx, out, port.ChatChunk{Stage: port.StageGenerating}) {
 			return
 		}
@@ -330,11 +449,11 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 		resp, err := a.client.ChatCompletion(ctx,
 			llm.WithMessages(messages...),
 			llm.WithTools(tools...),
-			llm.WithMaxCompletionTokens(maxCompletionTokens),
+			llm.WithMaxCompletionTokens(conclusionBudget),
 			reasoningOpt(reasoningEffort),
 		)
 		if err != nil {
-			sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("réponse finale après plafond d'appels d'outils: %w", err)})
+			sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("réponse finale après clôture de la boucle d'outils (%s): %w", closeReason, err)})
 			return
 		}
 		if reasoning := respReasoning(resp); reasoning != "" {
@@ -342,7 +461,17 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 				return
 			}
 		}
-		if !sendOrCancel(ctx, out, port.ChatChunk{Content: resp.Message().Content()}) {
+		content := resp.Message().Content()
+		if strings.TrimSpace(content) == "" {
+			// Même la conclusion est vide : c'est un échec, pas une réponse.
+			// Le signaler comme tel donne à l'utilisateur un message juste, et
+			// au serveur une trace exploitable (cf. handler.StreamReply, qui
+			// ne peut pas distinguer ce cas d'une génération réussie muette).
+			logEmptyCompletion(ctx, "réponse de conclusion vide", resp, iterations)
+			sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("le modèle n'a produit aucune réponse après clôture de la boucle d'outils (%s)", closeReason)})
+			return
+		}
+		if !sendOrCancel(ctx, out, port.ChatChunk{Content: content}) {
 			return
 		}
 		sendOrCancel(ctx, out, port.ChatChunk{Done: true})
@@ -360,9 +489,13 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 // préserve aussi l'invariant du protocole LLM : à chaque appel d'outil doit
 // répondre un message d'outil, sans quoi la complétion suivante échouerait.
 //
+// maxResultBytes borne le texte réinjecté dans le contexte du modèle (0 ou
+// négatif ⇒ aucune borne) : c'est ce qui empêche un serveur MCP verbeux de
+// remplir la fenêtre à lui seul (cf. truncateToolResult).
+//
 // Retourne ok=false uniquement si ctx a été annulé pendant l'émission d'un
 // fragment — signal pour l'appelant d'arrêter immédiatement.
-func (a *ChatAgent) runToolCall(ctx context.Context, out chan<- port.ChatChunk, tc llm.ToolCall, tools []llm.Tool, toolTimeout time.Duration) (llm.ToolMessage, bool) {
+func (a *ChatAgent) runToolCall(ctx context.Context, out chan<- port.ChatChunk, tc llm.ToolCall, tools []llm.Tool, toolTimeout time.Duration, maxResultBytes int) (llm.ToolMessage, bool) {
 	slog.InfoContext(ctx, "appel d'outil MCP", "name", tc.Name())
 	// Retour visuel dans le chat : signale l'appel d'outil avant de l'exécuter,
 	// pour que l'utilisateur voie l'agent « travailler » pendant la résolution
@@ -393,10 +526,52 @@ func (a *ChatAgent) runToolCall(ctx context.Context, out chan<- port.ChatChunk, 
 		return toolMsg, true
 	}
 
+	// Troncature avant le stockage des médias : celui-ci ajoute en fin de
+	// résultat les adresses auxquelles les images sont servies, qu'une coupe
+	// postérieure emporterait.
+	toolMsg = truncateToolResult(ctx, tc, toolMsg, maxResultBytes)
 	toolMsg = a.storeToolMedia(ctx, tc, toolMsg)
 
 	sendOrCancel(ctx, out, port.ChatChunk{Tool: &port.ToolActivity{Name: tc.Name(), Phase: port.ToolPhaseEnd, DurationMS: durationMS}})
 	return toolMsg, true
+}
+
+// truncateToolResult borne le texte d'un résultat d'outil à limit octets.
+//
+// Sans cette borne, quelques appels à un serveur MCP verbeux (une recherche qui
+// rend des fichiers entiers) suffisent à saturer la fenêtre du modèle : les
+// résultats y évincent alors la réponse elle-même, et l'agent conclut à vide
+// après avoir tout collecté. La coupe est annoncée au modèle plutôt que
+// silencieuse — il doit pouvoir affiner sa requête, et surtout ne pas prendre
+// un extrait tronqué pour un extrait complet.
+//
+// Les pièces jointes du résultat sont préservées : leur poids ne pèse pas sur
+// le contexte (cf. storeToolMedia, qui les remplace par des adresses).
+func truncateToolResult(ctx context.Context, tc llm.ToolCall, toolMsg llm.ToolMessage, limit int) llm.ToolMessage {
+	content := toolMsg.Content()
+	if limit <= 0 || len(content) <= limit {
+		return toolMsg
+	}
+
+	kept := truncateUTF8(content, limit)
+	slog.WarnContext(ctx, "résultat d'outil tronqué", "name", tc.Name(), "size", len(content), "kept", len(kept), "limit", limit)
+
+	notice := i18n.T(ctx, "prompt.tool_result_truncated", "Kept", len(kept), "Total", len(content))
+	return llm.NewToolMessage(tc.ID(), llm.NewToolResult(kept+"\n"+notice, toolMsg.Attachments()...))
+}
+
+// truncateUTF8 coupe s à limit octets au plus, sur une frontière de rune — une
+// coupe à l'octet près produirait une chaîne invalide, que certains providers
+// rejettent.
+func truncateUTF8(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 // storeToolMedia remplace les médias joints au résultat d'un outil par les URL

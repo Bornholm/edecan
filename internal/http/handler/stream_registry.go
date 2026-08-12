@@ -56,6 +56,15 @@ func (s *activeStream) wait(ctx context.Context) {
 	}
 }
 
+// current retourne la génération en cours pour sessionID, ou nil s'il n'y en a
+// pas. Contrairement à stop, elle ne l'interrompt pas : l'appelant veut
+// seulement savoir sur quoi attendre (cf. activeStream.wait).
+func (r *streamRegistry) current(sessionID model.SessionID) *activeStream {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.active[sessionID]
+}
+
 // begin inscrit une nouvelle génération pour sessionID et annule celle qu'elle
 // remplace le cas échéant.
 func (r *streamRegistry) begin(sessionID model.SessionID, cancel context.CancelFunc) *activeStream {

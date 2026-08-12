@@ -224,6 +224,12 @@ func agentFromConfig(a config.AgentConfig) model.Agent {
 	if toolTimeoutSeconds == 0 {
 		toolTimeoutSeconds = config.DefaultToolTimeoutSeconds
 	}
+	// Négatif : désactivation explicite de la borne, transmise telle quelle
+	// (l'agent la lit comme « aucune limite »).
+	maxToolResultBytes := a.MaxToolResultBytes
+	if maxToolResultBytes == 0 {
+		maxToolResultBytes = config.DefaultMaxToolResultBytes
+	}
 	return model.Agent{
 		ID:                     model.AgentID(a.Name),
 		Provider:               a.Provider,
@@ -235,6 +241,7 @@ func agentFromConfig(a config.AgentConfig) model.Agent {
 		MaxCompletionTokens:    maxCompletionTokens,
 		MaxSequentialToolCalls: maxSequentialToolCalls,
 		ToolTimeout:            time.Duration(toolTimeoutSeconds) * time.Second,
+		MaxToolResultBytes:     maxToolResultBytes,
 		ReasoningEffort:        a.ReasoningEffort,
 	}
 }

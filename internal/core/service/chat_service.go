@@ -585,6 +585,38 @@ func (s *ChatService) StreamAssistantReply(ctx context.Context, sessionID model.
 	return chatAgent.StreamReply(ctx, agent, history)
 }
 
+// LastAssistantReply retourne la dernière réponse de l'agent lorsqu'elle clôt
+// déjà la conversation, nil sinon — autrement dit : y a-t-il encore une réponse
+// à générer pour cette session ?
+//
+// Sert à la reprise d'un flux SSE après coupure réseau (cf.
+// handler.StreamReply) : la génération interrompue a pu aboutir malgré la perte
+// de la connexion, et la relancer coûterait une seconde fois ce qu'elle a
+// coûté. Un échec ne laissant aucune trace en base (cf. FinalizeReply), le
+// dernier message reste celui de l'utilisateur dans ce cas — la relance
+// légitime, elle, n'est pas court-circuitée.
+func (s *ChatService) LastAssistantReply(ctx context.Context, sessionID model.SessionID, userID model.UserID) (*model.Message, error) {
+	if _, err := getOwnedSession(ctx, s.sessions, sessionID, userID); err != nil {
+		return nil, err
+	}
+
+	messages, err := s.messages.ListBySession(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if len(messages) == 0 {
+		return nil, nil
+	}
+	// Les tours d'outils sont persistés avant la réponse qu'ils ont servie
+	// (cf. FinalizeReply) : le dernier message d'une génération aboutie est
+	// donc bien la réponse elle-même.
+	last := messages[len(messages)-1]
+	if last.Role != model.MessageRoleAssistant {
+		return nil, nil
+	}
+	return last, nil
+}
+
 // FinalizeReply persiste la réponse complète de l'agent une fois le
 // streaming terminé. reasoning porte le raisonnement éventuel exposé par le
 // modèle (vide sinon) — stocké à part du contenu, pour affichage seulement.

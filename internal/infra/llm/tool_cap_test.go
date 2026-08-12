@@ -105,7 +105,7 @@ func TestStreamWithToolsForcesReplyAtCap(t *testing.T) {
 
 	ch, err := agent.streamWithTools(context.Background(),
 		[]llm.Message{llm.NewMessage(llm.RoleUser, "bonjour")},
-		[]llm.Tool{stubTool("aucun résultat", nil)}, 256, maxIterations, 0, "")
+		[]llm.Tool{stubTool("aucun résultat", nil)}, toolLoopLimits{maxCompletionTokens: 256, maxIterations: maxIterations})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestStreamWithToolsEmitsReasoning(t *testing.T) {
 
 	ch, err := agent.streamWithTools(context.Background(),
 		[]llm.Message{llm.NewMessage(llm.RoleUser, "coucou")},
-		[]llm.Tool{stubTool("aucun résultat", nil)}, 256, 3, 0, "medium")
+		[]llm.Tool{stubTool("aucun résultat", nil)}, toolLoopLimits{maxCompletionTokens: 256, maxIterations: 3, reasoningEffort: "medium"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,8 @@ func TestStreamWithToolsContinuesOnToolError(t *testing.T) {
 
 	ch, err := agent.streamWithTools(context.Background(),
 		[]llm.Message{llm.NewMessage(llm.RoleUser, "cherche")},
-		[]llm.Tool{stubTool("", errors.New("serveur MCP injoignable"))}, 256, 3, 0, "")
+		[]llm.Tool{stubTool("", errors.New("serveur MCP injoignable"))},
+		toolLoopLimits{maxCompletionTokens: 256, maxIterations: 3})
 	if err != nil {
 		t.Fatal(err)
 	}

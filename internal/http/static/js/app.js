@@ -564,7 +564,16 @@
   "use strict";
 
   const MAX_RETRIES = 5;
+  // Délai de confirmation d'une coupure : EventSource déclenche « error » à
+  // chaque fermeture de connexion, y compris celle, normale, que le serveur
+  // opère après l'événement « done » — htmx:sseError seul ne distingue donc pas
+  // une coupure d'une fin de flux. On attend de voir si htmx:sseClose (posé par
+  // sse-close="done") suit de près avant de crier à la coupure : sans cela, un
+  // bandeau « Connexion interrompue » s'affiche sous chaque réponse terminée,
+  // et reste à l'écran puisque plus aucune ouverture ne vient l'effacer.
+  const CLOSE_GRACE_MS = 500;
   const failures = new WeakMap();
+  const closed = new WeakSet();
 
   function container(evt) {
     const t = evt.target;
@@ -633,13 +642,23 @@
         if (!c) {
           return;
         }
-        const n = (failures.get(c) || 0) + 1;
-        failures.set(c, n);
-        if (n < MAX_RETRIES) {
-          banner(c);
-        } else {
-          giveUp(evt, c);
+        // Fin de flux déjà constatée : la « coupure » est la fermeture que le
+        // serveur vient d'opérer, il n'y a rien à signaler.
+        if (closed.has(c)) {
+          return;
         }
+        window.setTimeout(function () {
+          if (closed.has(c) || !c.isConnected) {
+            return;
+          }
+          const n = (failures.get(c) || 0) + 1;
+          failures.set(c, n);
+          if (n < MAX_RETRIES) {
+            banner(c);
+          } else {
+            giveUp(evt, c);
+          }
+        }, CLOSE_GRACE_MS);
       });
       document.body.addEventListener("htmx:sseOpen", function (evt) {
         const c = container(evt);
@@ -647,6 +666,16 @@
           return;
         }
         failures.set(c, 0);
+        clearBanner(c);
+      });
+      // Fermeture demandée par le serveur (sse-close="done") : le flux est allé
+      // à son terme, succès comme erreur applicative.
+      document.body.addEventListener("htmx:sseClose", function (evt) {
+        const c = container(evt);
+        if (!c) {
+          return;
+        }
+        closed.add(c);
         clearBanner(c);
       });
     },
