@@ -20,6 +20,10 @@ type forge struct {
 	tickets map[model.TicketRef]*model.Ticket
 	gets    int
 	since   time.Time
+	// setErr fait échouer SetStatus ; onList et onGet s'exécutent pendant un
+	// relevé, juste après la lecture correspondante.
+	setErr        error
+	onList, onGet func()
 }
 
 func (f *forge) Create(_ context.Context, t model.NewTicket) (*model.Ticket, error) {
@@ -35,6 +39,10 @@ func (f *forge) Get(_ context.Context, ref model.TicketRef) (*model.Ticket, erro
 		return nil, port.ErrTicketNotFound
 	}
 	copied := *t
+	if hook := f.onGet; hook != nil {
+		f.onGet = nil
+		hook()
+	}
 	return &copied, nil
 }
 
@@ -46,10 +54,17 @@ func (f *forge) ListUpdatedSince(_ context.Context, since time.Time) ([]model.Ti
 			refs = append(refs, ref)
 		}
 	}
+	if hook := f.onList; hook != nil {
+		f.onList = nil
+		hook()
+	}
 	return refs, nil
 }
 
 func (f *forge) SetStatus(_ context.Context, ref model.TicketRef, status model.TicketStatus) error {
+	if f.setErr != nil {
+		return f.setErr
+	}
 	f.tickets[ref].Status, f.tickets[ref].UpdatedAt = status, time.Now()
 	return nil
 }
@@ -179,6 +194,48 @@ func TestNotifierOwnClosure(t *testing.T) {
 	}
 }
 
+// Une clôture refusée par le backend ne doit pas faire taire la vraie, plus tard.
+func TestNotifierFailedOwnClosure(t *testing.T) {
+	b := newNotifierBench(t)
+	ctx := context.Background()
+	b.forge.setErr = errors.New("indisponible")
+	if err := b.tickets.SetStatus(ctx, "p", b.requester, model.RoleUser, "7", model.TicketStatusClosed); err == nil {
+		t.Fatal("erreur attendue")
+	}
+	b.forge.setErr = nil
+	if err := b.forge.SetStatus(ctx, "7", model.TicketStatusClosed); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.check(); len(got) != 1 || !got[0].Closed {
+		t.Fatalf("courriels = %+v", got)
+	}
+}
+
+// Le demandeur peut clore son ticket pendant un relevé, qui écrit ensuite un
+// suivi fondé sur ce qu'il a lu avant.
+func TestNotifierOwnClosureDuringCheck(t *testing.T) {
+	for _, moment := range []string{"liste", "ticket"} {
+		b := newNotifierBench(t)
+		closeTicket := func() {
+			if err := b.tickets.SetStatus(context.Background(), "p", b.requester, model.RoleUser, "7", model.TicketStatusClosed); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if moment == "liste" {
+			// Ticket inchangé depuis longtemps : le relevé ne le relit pas.
+			b.forge.tickets["7"].UpdatedAt = time.Now().Add(-time.Hour)
+			b.forge.onList = closeTicket
+		} else {
+			b.forge.onGet = closeTicket
+		}
+		for i := range 2 {
+			if got := b.check(); len(got) != 0 {
+				t.Errorf("%s, relevé %d : le demandeur est prévenu de sa propre clôture : %+v", moment, i+1, got)
+			}
+		}
+	}
+}
+
 func TestNotifierRetriesThenForgets(t *testing.T) {
 	b := newNotifierBench(t)
 	b.forge.comment("1", "Sacha", "Réponse")
@@ -214,7 +271,7 @@ func TestNotifierUntrackedAndDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.mappings.SaveFollowUp(ctx, m.ID, model.TicketFollowUp{}); err != nil {
+	if err := b.mappings.SaveFollowUp(ctx, m.ID, m.FollowUp, model.TicketFollowUp{}); err != nil {
 		t.Fatal(err)
 	}
 	b.forge.comment("1", "Sacha", "Ancienne réponse")
@@ -227,7 +284,7 @@ func TestNotifierUntrackedAndDeleted(t *testing.T) {
 	}
 
 	delete(b.forge.tickets, "7")
-	if err := b.mappings.SaveFollowUp(ctx, m.ID, model.TicketFollowUp{}); err != nil {
+	if err := b.mappings.SaveFollowUp(ctx, m.ID, m.FollowUp, model.TicketFollowUp{}); err != nil {
 		t.Fatal(err)
 	}
 	b.check()

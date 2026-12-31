@@ -79,16 +79,26 @@ func (r *ticketMappingRepository) ListByBackend(ctx context.Context, backendID m
 	return ticketMappingsFromRows(rows), nil
 }
 
-func (r *ticketMappingRepository) SaveFollowUp(ctx context.Context, id model.TicketMappingID, f model.TicketFollowUp) error {
+func (r *ticketMappingRepository) SaveFollowUp(ctx context.Context, id model.TicketMappingID, known, next model.TicketFollowUp) error {
 	err := r.db.WithContext(ctx).Model(&TicketMappingRow{}).Where("id = ?", uint(id)).
 		Updates(map[string]any{
-			"known_status":    string(f.Status),
-			"last_comment_id": f.LastCommentID,
-			"last_comment_at": f.LastCommentAt,
-			"checked_at":      f.CheckedAt,
+			"known_status":    gorm.Expr("CASE WHEN COALESCE(known_status, '') = ? THEN ? ELSE known_status END", string(known.Status), string(next.Status)),
+			"last_comment_id": next.LastCommentID,
+			"last_comment_at": next.LastCommentAt,
+			"checked_at":      next.CheckedAt,
 		}).Error
 	if err != nil {
 		return fmt.Errorf("suivi du ticket mapping %d: %w", id, err)
+	}
+	return nil
+}
+
+func (r *ticketMappingRepository) SetKnownStatus(ctx context.Context, id model.TicketMappingID, from, to model.TicketStatus) error {
+	err := r.db.WithContext(ctx).Model(&TicketMappingRow{}).
+		Where("id = ? AND known_status = ?", uint(id), string(from)).
+		Update("known_status", string(to)).Error
+	if err != nil {
+		return fmt.Errorf("état suivi du ticket mapping %d: %w", id, err)
 	}
 	return nil
 }

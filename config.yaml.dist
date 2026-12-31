@@ -123,7 +123,9 @@ magic_link:
 # support lui répond ou clôt son ticket, que ce soit depuis edecán ou
 # directement dans l'outil de tickets. Il n'est pas prévenu de ses propres
 # actions. Les tickets antérieurs à l'activation sont suivis à partir de leur
-# état du moment, sans courriel rétroactif au delà de trois jours.
+# état du moment, sans courriel rétroactif au delà de trois jours. À n'activer
+# que sur une seule instance d'edecán par base de données : chacune enverrait
+# ses propres courriels.
 notifications:
   enabled: false
   # Délai entre deux relevés des tickets, en secondes (défaut 120) — donc le

@@ -351,6 +351,8 @@ func (b *Backend) toModelTicket(ctx context.Context, issue giteaIssue) (*model.T
 	ref := model.TicketRef(strconv.FormatInt(issue.Index, 10))
 
 	var giteaComments []giteaComment
+	// Contrairement aux listes de tickets, cette route de Gitea n'est pas paginée :
+	// elle retourne tous les commentaires et ignorerait un paramètre `page`.
 	if err := b.do(ctx, http.MethodGet, b.issuesURL(fmt.Sprintf("/%s/comments", ref)), nil, &giteaComments); err != nil {
 		return nil, fmt.Errorf("récupération des commentaires gitea: %w", err)
 	}

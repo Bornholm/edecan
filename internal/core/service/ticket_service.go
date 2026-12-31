@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -268,17 +269,28 @@ func (s *TicketService) SetStatus(ctx context.Context, projectID model.ProjectID
 	if err != nil {
 		return err
 	}
+	previous := mapping.FollowUp.Status
+	if mapping.RequesterID != requester.ID || previous == "" {
+		return backend.SetStatus(ctx, ref, status)
+	}
+
 	// Le demandeur n'a pas à être prévenu de ce qu'il fait lui-même. Noté avant
 	// l'appel au backend : fait après, un relevé intercalé verrait un
 	// changement encore inconnu et lui écrirait (cf. TicketNotifier).
-	if mapping.RequesterID == requester.ID && mapping.FollowUp.Status != "" {
-		known := mapping.FollowUp
-		known.Status = status
-		if err := s.mappings.SaveFollowUp(ctx, mapping.ID, known); err != nil {
-			return err
-		}
+	if err := s.mappings.SetKnownStatus(ctx, mapping.ID, previous, status); err != nil {
+		return err
 	}
-	return backend.SetStatus(ctx, ref, status)
+	// La suite ne dépend plus de la requête : abandonnée ici, elle laisserait un
+	// suivi contraire à l'état du ticket.
+	after := context.WithoutCancel(ctx)
+	if err := backend.SetStatus(ctx, ref, status); err != nil {
+		return errors.Join(err, s.mappings.SetKnownStatus(after, mapping.ID, status, previous))
+	}
+	// Répété : un relevé a pu lire le ticket avant le changement et rétablir
+	// l'ancien état. Le ticket est modifié, un échec ici n'est donc pas celui de
+	// l'opération : il coûterait au pire un courriel superflu.
+	_ = s.mappings.SetKnownStatus(after, mapping.ID, previous, status)
+	return nil
 }
 
 // UploadAttachment transmet un fichier au backend — aucun fichier n'est

@@ -159,6 +159,10 @@ func main() {
 	// Suivi des tickets par courriel — optionnel, comme le lien magique.
 	if cfg.Notifications.Enabled {
 		sender := cfg.NotificationSender()
+		if sender.SMTP.InsecureSkipVerify {
+			logger.Warn("vérification du certificat SMTP désactivée — les courriels de suivi de ticket transitent vers un serveur dont l'identité n'est pas garantie",
+				"host", sender.SMTP.Host)
+		}
 		canAccess := func(email string, projectID model.ProjectID) bool {
 			return slices.ContainsFunc(reg.ProjectsForEmail(email), func(a registry.ProjectAccess) bool {
 				return a.Project.ID == projectID

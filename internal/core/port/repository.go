@@ -111,8 +111,13 @@ type TicketMappingRepository interface {
 	// d'utilisateur : réservé au suivi des tickets (cf. service.TicketNotifier),
 	// jamais à une requête d'utilisateur.
 	ListByBackend(ctx context.Context, backendID model.TicketBackendID) ([]*model.TicketMapping, error)
-	// SaveFollowUp n'enregistre que le suivi du mapping.
-	SaveFollowUp(ctx context.Context, id model.TicketMappingID, f model.TicketFollowUp) error
+	// SaveFollowUp fait passer le suivi du mapping de known, tel que lu, à next.
+	// L'état du ticket n'est écrit que s'il est encore celui de known : le
+	// demandeur a pu le changer depuis la lecture (cf. SetKnownStatus).
+	SaveFollowUp(ctx context.Context, id model.TicketMappingID, known, next model.TicketFollowUp) error
+	// SetKnownStatus fait passer l'état suivi du ticket de from à to, sans
+	// toucher au reste du suivi. Sans effet si l'état n'est plus from.
+	SetKnownStatus(ctx context.Context, id model.TicketMappingID, from, to model.TicketStatus) error
 	// Delete supprime définitivement le mapping — utilisé pour purger la
 	// référence locale d'un ticket supprimé côté backend (SPEC §Edge Cases :
 	// mapping orphelin). L'appelant (couche service) DOIT avoir vérifié
