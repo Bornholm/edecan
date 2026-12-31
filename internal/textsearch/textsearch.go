@@ -10,8 +10,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// Bornes d'une recherche : chaque mot coûte un parcours des messages. Ceux au
-// delà de la borne sont ignorés, donc pas exigés des résultats.
+// Bornes d'une recherche, dont la requête SQL a une condition par mot (cf. Match).
+// Les mots au-delà de la borne sont ignorés, donc pas exigés des résultats.
 const (
 	maxQueryRunes = 200
 	maxWords      = 8
@@ -114,6 +114,38 @@ func Match(text string, words []string) int64 {
 	return mask
 }
 
+// Around retourne le passage de text qui entoure le premier des mots trouvés,
+// avec margin caractères de part et d'autre, ou "" si aucun n'y figure.
+func Around(text string, words []string, margin int) string {
+	folded, offsets := fold(text, true)
+	first := firstIndex(folded, words)
+	if first < 0 {
+		return ""
+	}
+	from := offsets[first]
+	to := from
+	for i := 0; i < margin && from > 0; i++ {
+		_, size := utf8.DecodeLastRuneInString(text[:from])
+		from -= size
+	}
+	for i := 0; i < margin && to < len(text); i++ {
+		_, size := utf8.DecodeRuneInString(text[to:])
+		to += size
+	}
+	return text[from:to]
+}
+
+// firstIndex retourne la position dans folded du premier des mots, ou -1.
+func firstIndex(folded string, words []string) int {
+	first := -1
+	for _, word := range words {
+		if i := strings.Index(folded, word); i >= 0 && (first < 0 || i < first) {
+			first = i
+		}
+	}
+	return first
+}
+
 // Segment est un morceau de texte, Match indiquant qu'il répond à la recherche.
 type Segment struct {
 	Text  string
@@ -166,12 +198,7 @@ func Snippet(text string, words []string, length int) []Segment {
 func findFirst(text string, words []string) (string, int) {
 	text = strings.Join(strings.Fields(text), " ")
 	folded, offsets := fold(text, true)
-	first := -1
-	for _, word := range words {
-		if i := strings.Index(folded, word); i >= 0 && (first < 0 || i < first) {
-			first = i
-		}
-	}
+	first := firstIndex(folded, words)
 	if first < 0 {
 		return text, -1
 	}

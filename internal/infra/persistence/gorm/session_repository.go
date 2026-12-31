@@ -116,17 +116,22 @@ func (r *sessionRepository) fillExcerpts(ctx context.Context, u model.UserID, p 
 // tours d'outils, ni résumés internes.
 const visibleMessage = "m.session_id = s.id AND m.role IN ('user', 'assistant') AND COALESCE(m.tool_calls, '') = ''"
 
+// matchMargin est le nombre de caractères rapportés de part et d'autre du mot
+// trouvé : bien plus que n'en montre un extrait, une fois le Markdown retiré.
+const matchMargin = 1000
+
 func (r *sessionRepository) SearchByUserAndProject(ctx context.Context, u model.UserID, p model.ProjectID, words []string, limit int) ([]*model.SessionMatch, error) {
 	if len(words) == 0 {
 		return nil, nil
 	}
 
 	// Chaque message est lu une fois, quel que soit le nombre de mots : mask
-	// indique ceux qu'il contient, un bit par mot. Le mieux classé, qui en
-	// contient le plus, est rapporté en entier : son extrait se compose autour du
-	// mot trouvé, où qu'il soit.
+	// indique ceux qu'il contient, un bit par mot. Du mieux classé, qui en
+	// contient le plus, seul est rapporté le passage qui entoure le premier. Ne
+	// retenir dans hits que les masques non nuls ferait appeler edc_match deux fois
+	// par message, pour un temps presque doublé.
 	joined := strings.Join(words, " ")
-	args := []any{joined, uint(u), string(p), uint(u), string(p)}
+	args := []any{joined, uint(u), string(p), joined, matchMargin, uint(u), string(p)}
 	var score, where []string
 	for i, word := range words {
 		score = append(score, fmt.Sprintf("(h.mask >> %d & 1)", i))
@@ -139,7 +144,7 @@ func (r *sessionRepository) SearchByUserAndProject(ctx context.Context, u model.
 			FROM sessions s JOIN messages m ON ` + visibleMessage + `
 			WHERE s.user_id = ? AND s.project_id = ?
 		)
-		SELECT s.*, COALESCE((SELECT content FROM messages WHERE id = (
+		SELECT s.*, COALESCE((SELECT edc_around(content, ?, ?) FROM messages WHERE id = (
 			SELECT h.id FROM hits h WHERE h.session_id = s.id AND h.mask > 0
 			ORDER BY ` + strings.Join(score, " + ") + ` DESC, h.id LIMIT 1)), '') AS message
 		FROM sessions s WHERE s.user_id = ? AND s.project_id = ? AND ` + strings.Join(where, " AND ") + `

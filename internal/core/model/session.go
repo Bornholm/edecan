@@ -30,8 +30,9 @@ type Session struct {
 	UpdatedAt          time.Time
 }
 
-// SessionMatch est une session répondant à une recherche. Message est le message
-// qui y répond le mieux, vide si seul le titre ou le ticket y répond.
+// SessionMatch est une session répondant à une recherche. Message est le passage
+// trouvé dans le message qui y répond le mieux, vide si seul le titre ou le
+// ticket y répond.
 type SessionMatch struct {
 	Session Session
 	Message string

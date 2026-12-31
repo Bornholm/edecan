@@ -1,6 +1,7 @@
 package textsearch
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -50,6 +51,33 @@ func TestHighlight(t *testing.T) {
 	for _, tc := range tests {
 		if got := render(Highlight(tc.text, Words(tc.query))); got != tc.want {
 			t.Errorf("Highlight(%q, %q) = %q, attendu %q", tc.text, tc.query, got, tc.want)
+		}
+	}
+}
+
+func TestAround(t *testing.T) {
+	for _, tc := range []struct {
+		text, word string
+		margin     int
+		want       string
+	}{
+		{"un été où l'œuvre brûle", "oeuvre", 4, "ù l'œuvr"},
+		{"été", "ete", 10, "été"},
+		{"l'œuvre", "uvre", 2, "'œuv"},
+		{"rien", "absent", 4, ""},
+		{"", "absent", 4, ""},
+	} {
+		if got := Around(tc.text, []string{tc.word}, tc.margin); got != tc.want {
+			t.Errorf("Around(%q, %q) = %q, attendu %q", tc.text, tc.word, got, tc.want)
+		}
+	}
+
+	// L'extrait doit être le même que pris dans le texte entier.
+	filler := strings.Repeat("**Élément** de `texte`, ", 500)
+	for _, text := range []string{"aiguille " + filler, filler + "aiguille " + filler, filler + "aiguille", "aiguille"} {
+		words := []string{"aiguille"}
+		if got, want := Snippet(Around(text, words, 1000), words, 90), Snippet(text, words, 90); !reflect.DeepEqual(got, want) {
+			t.Errorf("extrait = %+v, attendu %+v", got, want)
 		}
 	}
 }

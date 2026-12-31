@@ -59,11 +59,19 @@ func Open(path string) (*gorm.DB, error) {
 	return db, nil
 }
 
-// registerFunctions ajoute à chaque connexion la fonction SQL edc_match, qui
-// indique lesquels des mots donnés un texte contient (cf. textsearch.Match) : les
+// registerFunctions ajoute à chaque connexion les fonctions SQL edc_match, qui
+// indique lesquels des mots donnés un texte contient (cf. textsearch.Match), et
+// edc_around, qui en donne le passage correspondant (cf. textsearch.Around) : les
 // fonctions natives de SQLite ne reconnaissent la casse que des lettres ASCII, et
 // rien des accents.
 func registerFunctions(conn *sqlite3.Conn) error {
+	err := conn.CreateFunction("edc_around", 3, sqlite3.DETERMINISTIC|sqlite3.INNOCUOUS,
+		func(ctx sqlite3.Context, args ...sqlite3.Value) {
+			ctx.ResultText(textsearch.Around(args[0].Text(), strings.Fields(args[1].Text()), args[2].Int()))
+		})
+	if err != nil {
+		return err
+	}
 	return conn.CreateFunction("edc_match", 2, sqlite3.DETERMINISTIC|sqlite3.INNOCUOUS,
 		func(ctx sqlite3.Context, args ...sqlite3.Value) {
 			ctx.ResultInt64(textsearch.Match(args[0].Text(), strings.Fields(args[1].Text())))

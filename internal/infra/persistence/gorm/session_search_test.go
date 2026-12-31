@@ -5,8 +5,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"edecan/internal/core/model"
 	"edecan/internal/textsearch"
@@ -91,6 +93,31 @@ func TestSearchByUserAndProject(t *testing.T) {
 	}
 	if got[1].Session.DisplayTitle() != "Mes ACCENTS sont cassés" {
 		t.Errorf("session sans titre : %q", got[1].Session.DisplayTitle())
+	}
+}
+
+// Un message très long n'est pas rapporté en entier.
+func TestSearchReturnsPassage(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	sessions, messages := NewSessionRepository(db), NewMessageRepository(db)
+	s := &model.Session{UserID: 1, ProjectID: "p", UpdatedAt: time.Now()}
+	if err := sessions.Save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	filler := strings.Repeat("é", 100_000)
+	if err := messages.Save(ctx, &model.Message{SessionID: s.ID, Role: model.MessageRoleUser, Content: filler + "aiguille" + filler}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := sessions.SearchByUserAndProject(ctx, 1, "p", []string{"aiguille"}, 10)
+	if err != nil || len(got) != 1 {
+		t.Fatal(len(got), err)
+	}
+	if n := utf8.RuneCountInString(got[0].Message); n != 2*matchMargin || !strings.Contains(got[0].Message, "aiguille") {
+		t.Errorf("passage de %d caractères", n)
 	}
 }
 
