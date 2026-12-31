@@ -952,7 +952,7 @@
       document.addEventListener(
         "scroll",
         function (evt) {
-          if (evt.target.querySelector("a[data-edc-session]")) {
+          if (evt.target !== document && evt.target.querySelector("a[data-edc-session]")) {
             lastScroll = Date.now();
             window.clearTimeout(hover);
           }
