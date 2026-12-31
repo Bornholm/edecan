@@ -3,6 +3,8 @@ package port
 import (
 	"context"
 	"time"
+
+	"edecan/internal/core/model"
 )
 
 // MagicLinkMail porte les données injectées dans les gabarits du courriel de
@@ -25,4 +27,32 @@ type MagicLinkMail struct {
 // L'implémentation SMTP vit dans internal/infra/mail.
 type MagicLinkMailer interface {
 	SendMagicLink(ctx context.Context, mail MagicLinkMail) error
+}
+
+// TicketUpdateMail porte les données du courriel qui prévient un demandeur
+// qu'il s'est passé quelque chose sur son ticket.
+type TicketUpdateMail struct {
+	To    string
+	Lang  string
+	Ref   model.TicketRef
+	Title string
+	// URL est l'adresse absolue du ticket dans edecán.
+	URL string
+	// Replies sont les nouvelles réponses, de la plus ancienne à la plus
+	// récente. Closed indique que le ticket vient d'être clôturé. L'un des deux
+	// au moins est renseigné.
+	Replies []TicketReply
+	Closed  bool
+}
+
+// TicketReply est une réponse du support citée dans le courriel.
+type TicketReply struct {
+	Author string
+	Body   string // Markdown
+}
+
+// TicketUpdateMailer expédie ce courriel. L'implémentation SMTP vit dans
+// internal/infra/mail.
+type TicketUpdateMailer interface {
+	SendTicketUpdate(ctx context.Context, mail TicketUpdateMail) error
 }

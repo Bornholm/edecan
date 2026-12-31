@@ -319,6 +319,32 @@ func (b *Backend) Get(ctx context.Context, ref model.TicketRef) (*model.Ticket, 
 	return b.toModelTicket(ctx, issue)
 }
 
+// ListUpdatedSince parcourt les issues modifiées depuis since. La fin de liste
+// est la première page vide : l'instance peut plafonner la taille de page sous
+// la valeur demandée, une page incomplète ne prouve donc rien.
+func (b *Backend) ListUpdatedSince(ctx context.Context, since time.Time) ([]model.TicketRef, error) {
+	query := url.Values{
+		"state": {"all"},
+		"type":  {"issues"},
+		"limit": {"50"},
+		"since": {since.UTC().Format(time.RFC3339)},
+	}
+	var refs []model.TicketRef
+	for page := 1; ; page++ {
+		query.Set("page", strconv.Itoa(page))
+		var issues []giteaIssue
+		if err := b.do(ctx, http.MethodGet, b.issuesURL("?"+query.Encode()), nil, &issues); err != nil {
+			return nil, fmt.Errorf("listing des issues gitea modifiées: %w", err)
+		}
+		if len(issues) == 0 {
+			return refs, nil
+		}
+		for _, issue := range issues {
+			refs = append(refs, model.TicketRef(strconv.FormatInt(issue.Index, 10)))
+		}
+	}
+}
+
 // toModelTicket recharge les commentaires et les pièces jointes de l'issue et
 // construit le model.Ticket complet (SPEC §Tickets, point 24).
 func (b *Backend) toModelTicket(ctx context.Context, issue giteaIssue) (*model.Ticket, error) {

@@ -6,6 +6,7 @@ package port
 import (
 	"context"
 	"io"
+	"time"
 
 	"edecan/internal/core/model"
 )
@@ -25,6 +26,12 @@ type TicketBackend interface {
 	// demande (SPEC §Tickets, point 21). Retourne ErrTicketNotFound si le
 	// ticket a été supprimé côté backend.
 	Get(ctx context.Context, ref model.TicketRef) (*model.Ticket, error)
+
+	// ListUpdatedSince retourne les références des tickets modifiés depuis
+	// since : création, commentaire, changement d'état. Peut en retourner
+	// d'autres qu'edecán ne suit pas (tickets créés directement dans le
+	// backend) ; l'appelant les écarte.
+	ListUpdatedSince(ctx context.Context, since time.Time) ([]model.TicketRef, error)
 
 	// AddComment ajoute un commentaire Markdown, propagé immédiatement vers
 	// le backend (SPEC §Tickets, point 23), et retourne le commentaire créé —

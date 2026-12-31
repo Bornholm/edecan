@@ -67,6 +67,32 @@ func (r *ticketMappingRepository) ListByProject(ctx context.Context, p model.Pro
 	return ticketMappingsFromRows(rows), nil
 }
 
+func (r *ticketMappingRepository) ListByBackend(ctx context.Context, backendID model.TicketBackendID) ([]*model.TicketMapping, error) {
+	var rows []TicketMappingRow
+	err := r.db.WithContext(ctx).
+		Where("ticket_backend_id = ?", string(backendID)).
+		Order("id").
+		Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("listing ticket mappings par backend: %w", err)
+	}
+	return ticketMappingsFromRows(rows), nil
+}
+
+func (r *ticketMappingRepository) SaveFollowUp(ctx context.Context, id model.TicketMappingID, f model.TicketFollowUp) error {
+	err := r.db.WithContext(ctx).Model(&TicketMappingRow{}).Where("id = ?", uint(id)).
+		Updates(map[string]any{
+			"known_status":    string(f.Status),
+			"last_comment_id": f.LastCommentID,
+			"last_comment_at": f.LastCommentAt,
+			"checked_at":      f.CheckedAt,
+		}).Error
+	if err != nil {
+		return fmt.Errorf("suivi du ticket mapping %d: %w", id, err)
+	}
+	return nil
+}
+
 func (r *ticketMappingRepository) Delete(ctx context.Context, id model.TicketMappingID) error {
 	if err := r.db.WithContext(ctx).Delete(&TicketMappingRow{}, uint(id)).Error; err != nil {
 		return fmt.Errorf("suppression ticket mapping: %w", err)
@@ -97,6 +123,13 @@ func ticketMappingFromRow(row TicketMappingRow) model.TicketMapping {
 		RequesterID:     model.UserID(row.RequesterID),
 		SessionID:       sessionID,
 		CreatedAt:       row.CreatedAt,
+		Lang:            row.Lang,
+		FollowUp: model.TicketFollowUp{
+			Status:        model.TicketStatus(row.KnownStatus),
+			LastCommentID: row.LastCommentID,
+			LastCommentAt: row.LastCommentAt,
+			CheckedAt:     row.CheckedAt,
+		},
 	}
 }
 
@@ -114,5 +147,10 @@ func ticketMappingToRow(m model.TicketMapping) TicketMappingRow {
 		RequesterID:     uint(m.RequesterID),
 		SessionID:       sessionID,
 		CreatedAt:       m.CreatedAt,
+		Lang:            m.Lang,
+		KnownStatus:     string(m.FollowUp.Status),
+		LastCommentID:   m.FollowUp.LastCommentID,
+		LastCommentAt:   m.FollowUp.LastCommentAt,
+		CheckedAt:       m.FollowUp.CheckedAt,
 	}
 }

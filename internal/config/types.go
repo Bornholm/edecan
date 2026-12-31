@@ -18,6 +18,7 @@ type Config struct {
 	Branding         BrandingConfig          `yaml:"branding"`
 	IdPs             []IdPConfig             `yaml:"idps"`
 	MagicLink        MagicLinkConfig         `yaml:"magic_link"`
+	Notifications    NotificationsConfig     `yaml:"notifications"`
 	Agents           []AgentConfig           `yaml:"agents"`
 	AttachmentStores []AttachmentStoreConfig `yaml:"attachment_stores"`
 	TicketBackends   []TicketBackendConfig   `yaml:"ticket_backends"`
@@ -151,6 +152,46 @@ type MagicLinkConfig struct {
 	// omis, l'objet traduit fourni par edecán s'applique).
 	Subject i18n.Localized `yaml:"subject"`
 	SMTP    SMTPConfig     `yaml:"smtp"`
+}
+
+// NotificationsConfig active l'envoi d'un courriel au demandeur d'un ticket
+// quand le support lui répond ou clôt le ticket. From, FromName et SMTP
+// reprennent chacun les réglages de magic_link s'ils sont omis
+// (cf. Config.NotificationSender) : l'instance n'a le plus souvent qu'un
+// serveur de courriel.
+//
+// PollIntervalSeconds est le délai entre deux relevés des tickets auprès de leur
+// backend (défaut DefaultPollIntervalSeconds), donc le retard maximal d'un
+// courriel.
+type NotificationsConfig struct {
+	Enabled             bool           `yaml:"enabled"`
+	PollIntervalSeconds int            `yaml:"poll_interval_seconds"`
+	From                string         `yaml:"from"`
+	FromName            i18n.Localized `yaml:"from_name"`
+	SMTP                SMTPConfig     `yaml:"smtp"`
+}
+
+// DefaultPollIntervalSeconds est le délai appliqué quand
+// NotificationsConfig.PollIntervalSeconds n'est pas renseigné.
+const DefaultPollIntervalSeconds = 120
+
+// NotificationSender retourne la configuration des notifications complétée de
+// celle des liens de connexion.
+func (c *Config) NotificationSender() NotificationsConfig {
+	n := c.Notifications
+	if n.From == "" {
+		n.From = c.MagicLink.From
+	}
+	if n.FromName.Empty() {
+		n.FromName = c.MagicLink.FromName
+	}
+	if n.SMTP.Host == "" {
+		n.SMTP = c.MagicLink.SMTP
+	}
+	if n.PollIntervalSeconds == 0 {
+		n.PollIntervalSeconds = DefaultPollIntervalSeconds
+	}
+	return n
 }
 
 // SMTPConfig décrit le serveur de courriel sortant. Username/Password

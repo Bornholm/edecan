@@ -9,6 +9,7 @@ import (
 
 	"edecan/internal/core/model"
 	"edecan/internal/core/port"
+	"edecan/internal/i18n"
 )
 
 // TicketService porte les cas d'usage tickets (SPEC §Tickets). Le backend
@@ -146,6 +147,10 @@ func (s *TicketService) CreateDirect(ctx context.Context, projectID model.Projec
 		RequesterID:     requester.ID,
 		SessionID:       sessionID,
 		CreatedAt:       time.Now(),
+		Lang:            i18n.Lang(ctx),
+		// Le demandeur connaît le ticket qu'il vient de créer : tout ce qui
+		// suit est une nouveauté pour lui.
+		FollowUp: model.TicketFollowUp{Status: ticket.Status, CheckedAt: time.Now()},
 	}
 	if err := s.mappings.Save(ctx, mapping); err != nil {
 		// Le ticket existe côté backend mais le mapping local n'a pas pu être
@@ -252,7 +257,7 @@ func (s *TicketService) AddComment(ctx context.Context, projectID model.ProjectI
 // tickets mais jamais les rouvrir ; un Support peut les deux
 // (SPEC §Tickets, points 25-26).
 func (s *TicketService) SetStatus(ctx context.Context, projectID model.ProjectID, requester *model.User, role model.Role, ref model.TicketRef, status model.TicketStatus) error {
-	_, _, err := s.authorize(ctx, projectID, requester, role, ref)
+	mapping, _, err := s.authorize(ctx, projectID, requester, role, ref)
 	if err != nil {
 		return err
 	}
@@ -262,6 +267,16 @@ func (s *TicketService) SetStatus(ctx context.Context, projectID model.ProjectID
 	backend, _, err := s.backendFor(projectID)
 	if err != nil {
 		return err
+	}
+	// Le demandeur n'a pas à être prévenu de ce qu'il fait lui-même. Noté avant
+	// l'appel au backend : fait après, un relevé intercalé verrait un
+	// changement encore inconnu et lui écrirait (cf. TicketNotifier).
+	if mapping.RequesterID == requester.ID && mapping.FollowUp.Status != "" {
+		known := mapping.FollowUp
+		known.Status = status
+		if err := s.mappings.SaveFollowUp(ctx, mapping.ID, known); err != nil {
+			return err
+		}
 	}
 	return backend.SetStatus(ctx, ref, status)
 }
