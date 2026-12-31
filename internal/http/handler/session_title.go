@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"edecan/internal/core/model"
 	"edecan/internal/core/service"
 	"edecan/internal/http/view/page"
 	"edecan/internal/i18n"
@@ -17,6 +18,33 @@ import (
 // aura lieu à la prochaine réponse ou à la prochaine ouverture.
 const titleTimeout = 60 * time.Second
 
+// titledSession retourne la session désignée par la requête, si l'utilisateur en
+// est le propriétaire et est toujours membre de son projet, qui doit être celui
+// de l'adresse. Sinon, elle répond elle-même et retourne false.
+func (h *Handlers) titledSession(w http.ResponseWriter, r *http.Request) (model.SessionID, bool) {
+	ctx, user := r.Context(), currentUser(r)
+	project, _, err := h.projectAndRole(ctx, r.PathValue("slug"), user)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return 0, false
+	}
+	sessionID, err := parseSessionID(r.PathValue("sessionID"))
+	if err != nil {
+		http.NotFound(w, r)
+		return 0, false
+	}
+	sess, err := h.ChatService.GetSession(ctx, sessionID, user.ID)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return 0, false
+	}
+	if sess.ProjectID != project.ID {
+		http.NotFound(w, r)
+		return 0, false
+	}
+	return sessionID, true
+}
+
 // AutoTitle fait rédiger le titre d'une session qui n'en a pas, puis met à jour
 // la page. Appelée par la page elle-même, une fois une réponse affichée : la
 // réponse n'attend donc jamais son titre.
@@ -25,11 +53,8 @@ const titleTimeout = 60 * time.Second
 // rien demandé : l'échec est journalisé et la page reste telle quelle (204).
 func (h *Handlers) AutoTitle(w http.ResponseWriter, r *http.Request) {
 	slug, sessionIDStr := r.PathValue("slug"), r.PathValue("sessionID")
-	user := currentUser(r)
-
-	sessionID, err := parseSessionID(sessionIDStr)
-	if err != nil {
-		http.NotFound(w, r)
+	sessionID, ok := h.titledSession(w, r)
+	if !ok {
 		return
 	}
 	// Changer de conversation annule la requête, pas la rédaction : le titre
@@ -37,7 +62,7 @@ func (h *Handlers) AutoTitle(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), titleTimeout)
 	defer cancel()
 
-	title, err := h.ChatService.EnsureTitle(ctx, sessionID, user.ID)
+	title, err := h.ChatService.EnsureTitle(ctx, sessionID, currentUser(r).ID)
 	switch {
 	case errors.Is(err, service.ErrNotFound), errors.Is(err, service.ErrForbidden):
 		writeServiceError(w, r, err)
@@ -66,9 +91,8 @@ func (h *Handlers) SessionTitle(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) renderTitle(w http.ResponseWriter, r *http.Request, edit bool) {
 	slug, sessionIDStr := r.PathValue("slug"), r.PathValue("sessionID")
-	sessionID, err := parseSessionID(sessionIDStr)
-	if err != nil {
-		http.NotFound(w, r)
+	sessionID, ok := h.titledSession(w, r)
+	if !ok {
 		return
 	}
 	title, excerpt, err := h.ChatService.SessionTitle(r.Context(), sessionID, currentUser(r).ID)
@@ -88,9 +112,8 @@ func (h *Handlers) RenameSession(w http.ResponseWriter, r *http.Request) {
 	slug, sessionIDStr := r.PathValue("slug"), r.PathValue("sessionID")
 	ctx := r.Context()
 
-	sessionID, err := parseSessionID(sessionIDStr)
-	if err != nil {
-		http.NotFound(w, r)
+	sessionID, ok := h.titledSession(w, r)
+	if !ok {
 		return
 	}
 	title, err := h.ChatService.RenameSession(ctx, sessionID, currentUser(r).ID, r.FormValue("title"))
