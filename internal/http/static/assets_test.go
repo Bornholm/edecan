@@ -120,6 +120,17 @@ func TestStylesheetIsSelfContained(t *testing.T) {
 	}
 }
 
+// Une couleur écrite en dur dans un composant échapperait aux thèmes.
+func TestComponentsUseColorTokens(t *testing.T) {
+	raw, err := files.ReadFile("css/components.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, color := range regexp.MustCompile(`#[0-9a-fA-F]{3,8}[\s;,)]|(?:rgb|hsl)a?\(`).FindAllString(string(raw), -1) {
+		t.Errorf("couleur en dur dans components.css : %s", color)
+	}
+}
+
 func TestLoadRejectsBrokenStylesheet(t *testing.T) {
 	tests := map[string]fstest.MapFS{
 		"import absent": {"css/styles.css": {Data: []byte("@import './absent.css';\n")}},

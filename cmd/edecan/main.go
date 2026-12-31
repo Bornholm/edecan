@@ -53,6 +53,12 @@ func main() {
 	// Enseigne appliquée avant tout rendu : les vues la lisent directement
 	// (cf. layout.BrandTitle).
 	layout.SetBrandTitle(cfg.Branding.Title)
+	if cfg.Branding.Theme != "" {
+		if err := static.LoadTheme(os.DirFS(cfg.Branding.Theme)); err != nil {
+			logger.Error("chargement du thème (branding.theme)", "path", cfg.Branding.Theme, "error", err)
+			os.Exit(1)
+		}
+	}
 
 	db, err := gormrepo.Open(cfg.Server.SQLitePath)
 	if err != nil {
