@@ -202,7 +202,7 @@ func main() {
 	// L'autorisation est vérifiée média par média (cf. ChatMediaHandler).
 	mux.HandleFunc("GET /chat/media/{ref}", h.ChatMediaHandler)
 	mux.HandleFunc("GET /chat/attachments/{ref}", h.ChatAttachmentHandler)
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static.Files)))
+	mux.Handle("GET /static/", static.Handler())
 
 	// Routes protégées — aucune ressource accessible sans session valide
 	// (SPEC §Sécurité).
