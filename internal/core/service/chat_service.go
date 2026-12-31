@@ -163,7 +163,7 @@ func (s *ChatService) GetSession(ctx context.Context, sessionID model.SessionID,
 }
 
 // DeleteSession supprime définitivement une session et son historique
-// (messages, signalement éventuel), après vérification de propriété. Une
+// (messages, fichiers joints, médias), après vérification de propriété. Une
 // session déjà convertie en ticket ne peut pas être supprimée : elle fait
 // partie du fil d'audit du ticket (ErrSessionHasTicket) — c'est à l'appelant
 // de ne pas proposer l'action dans ce cas (cf. SessionEntry.TicketRef côté
