@@ -286,7 +286,7 @@ func chatSidebar(props ChatProps) templ.Component {
 }
 
 // Chat est la vue Session : rail latéral avec la liste des sessions,
-// conversation et actions contextuelles (handover, FAQ) dans l'en-tête
+// conversation et actions contextuelles (partage, handover) dans l'en-tête
 // (SPEC §UI/UX Considerations ; cf. maquette).
 func Chat(props ChatProps) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
