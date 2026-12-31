@@ -321,7 +321,7 @@ const (
 // via edecán, quel que soit le modèle retenu (ex. « via-edecan »).
 type TicketBackendConfig struct {
 	Name            string               `yaml:"name"`
-	Type            string               `yaml:"type"` // gitea | github | redmine
+	Type            string               `yaml:"type"` // gitea | github
 	TicketTemplates []string             `yaml:"ticket_templates"`
 	Tags            []string             `yaml:"tags"`
 	Gitea           *GiteaBackendConfig  `yaml:"gitea"`
