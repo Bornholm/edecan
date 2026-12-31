@@ -41,10 +41,12 @@ templ Base(title string) {
 			</script>
 			// Préchargée car le navigateur ne la découvrirait qu'après avoir lu la
 			// feuille de styles : un aller-retour de plus avant le texte définitif.
+			// Les autres (code, latin étendu) ne servent pas à toutes les pages.
 			<link rel="preload" href={ static.URL("fonts/figtree-latin.woff2") } as="font" type="font/woff2" crossorigin/>
 			<link rel="stylesheet" href={ static.URL("css/styles.css") }/>
 			// `defer` conserve l'ordre d'exécution (htmx, puis son extension, puis
-			// app.js) sans bloquer l'affichage de la page.
+			// app.js) sans bloquer l'affichage de la page. htmx n'initialise le
+			// document qu'à DOMContentLoaded, donc une fois l'extension enregistrée.
 			<script src={ static.URL("js/htmx.min.js") } defer></script>
 			<script src={ static.URL("js/sse.js") } defer></script>
 			<script src={ static.URL("js/app.js") } defer></script>

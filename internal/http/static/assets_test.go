@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -104,14 +103,8 @@ func TestStylesheetIsSelfContained(t *testing.T) {
 			t.Errorf("la feuille de styles ne contient pas %q", expected)
 		}
 	}
-	urls := regexp.MustCompile(`url\('\.\./(fonts/[^'?]+)([^']*)'\)`).FindAllStringSubmatch(css, -1)
-	if len(urls) == 0 {
-		t.Fatal("aucune police référencée")
-	}
-	for _, u := range urls {
-		if got := Prefix + u[1] + u[2]; got != URL(u[1]) {
-			t.Errorf("police non versionnée : %s", got)
-		}
+	if !strings.Contains(css, "url('"+URL("fonts/figtree-latin.woff2")+"')") {
+		t.Error("police non versionnée")
 	}
 }
 
@@ -124,6 +117,7 @@ func TestLoadRejectsBrokenStylesheet(t *testing.T) {
 			"css/b.css":      {Data: []byte("a{}")},
 		},
 		"police absente": {"css/styles.css": {Data: []byte("a{src:url('../fonts/x.woff2')}")}},
+		"image absente":  {"css/styles.css": {Data: []byte("a{background:url(x.svg)}")}},
 	}
 	for name, fsys := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -131,6 +125,23 @@ func TestLoadRejectsBrokenStylesheet(t *testing.T) {
 				t.Error("erreur attendue")
 			}
 		})
+	}
+}
+
+// Une URL est relative à la feuille qui la porte, pas à celle qui l'importe.
+func TestLoadVersionsURLs(t *testing.T) {
+	loaded, err := load(fstest.MapFS{
+		"css/styles.css":   {Data: []byte("@import './tokens/a.css';\nb{mask:url(\"../img/x.svg\")}")},
+		"css/tokens/a.css": {Data: []byte("a{src:url( ../../img/x.svg )}i{src:url(data:image/png;base64,AA==)}u{fill:url(#g)}")},
+		"img/x.svg":        {Data: []byte("<svg/>")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := "url('" + loaded["img/x.svg"].url("img/x.svg") + "')"
+	want := "a{src:" + image + "}i{src:url(data:image/png;base64,AA==)}u{fill:url(#g)}\nb{mask:" + image + "}"
+	if got := string(loaded[stylesheet].raw); got != want {
+		t.Errorf("feuille = %s\nattendu %s", got, want)
 	}
 }
 
@@ -145,7 +156,7 @@ func TestAcceptsGzip(t *testing.T) {
 		"br":              false,
 		"gzip; q=0.0, br": false,
 		"deflate, *;q=0":  false,
-		"gzip;q=invalide": false,
+		"gzip;q=invalide": true, "gzip;level=1;q=0": false, "gzip;q=0.5;x=y": true,
 	}
 	for header, want := range tests {
 		if got := acceptsGzip(header); got != want {

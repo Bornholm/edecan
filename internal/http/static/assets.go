@@ -64,11 +64,7 @@ func load(fsys fs.FS) (map[string]*asset, error) {
 		return nil, fmt.Errorf("lecture: %w", err)
 	}
 
-	css, err := bundle(fsys, stylesheet)
-	if err != nil {
-		return nil, err
-	}
-	css, err = versionURLs(css, loaded)
+	css, err := bundle(stylesheet, loaded)
 	if err != nil {
 		return nil, err
 	}
@@ -132,17 +128,17 @@ var importRule = regexp.MustCompile(`(?m)^@import\s+'\./([^']+)';[ \t]*\n?`)
 // feuilles visées. Une seule profondeur est admise : un `@import` dans une
 // feuille importée se retrouverait au milieu du résultat, où le navigateur
 // l'ignorerait en silence.
-func bundle(fsys fs.FS, name string) ([]byte, error) {
-	entry, err := fs.ReadFile(fsys, name)
+func bundle(name string, loaded map[string]*asset) ([]byte, error) {
+	entry, err := versionURLs(name, loaded)
 	if err != nil {
-		return nil, fmt.Errorf("lecture de %s: %w", name, err)
+		return nil, err
 	}
 	var failure error
 	out := importRule.ReplaceAllFunc(entry, func(rule []byte) []byte {
 		target := path.Join(path.Dir(name), string(importRule.FindSubmatch(rule)[1]))
-		content, err := fs.ReadFile(fsys, target)
+		content, err := versionURLs(target, loaded)
 		if err != nil {
-			failure = fmt.Errorf("import de %s: %w", target, err)
+			failure = err
 			return nil
 		}
 		return append(content, '\n')
@@ -156,23 +152,40 @@ func bundle(fsys fs.FS, name string) ([]byte, error) {
 	return out, nil
 }
 
-var fontURL = regexp.MustCompile(`url\('\.\./(fonts/[^'?]+)'\)`)
+var (
+	cssURL = regexp.MustCompile(`url\(\s*['"]?([^'")\s]+)['"]?\s*\)`)
+	// externalURL reconnaît ce qui ne désigne pas un fichier embarqué : adresse
+	// absolue, `data:`, référence interne à un SVG.
+	externalURL = regexp.MustCompile(`^(/|#|[a-zA-Z][a-zA-Z0-9+.-]*:)`)
+)
 
-// versionURLs ajoute leur version aux URL de polices de la feuille de styles :
-// sans elle, chaque page les revaliderait auprès du serveur.
-func versionURLs(css []byte, loaded map[string]*asset) ([]byte, error) {
+// versionURLs retourne la feuille name, ses `url()` relatives remplacées par
+// l'adresse publique et versionnée du fichier visé. Elles sont relatives à cette
+// feuille, dont le contenu va être déplacé dans une autre ; et sans version,
+// chaque page revaliderait le fichier auprès du serveur.
+func versionURLs(name string, loaded map[string]*asset) ([]byte, error) {
+	sheet, ok := loaded[name]
+	if !ok {
+		return nil, fmt.Errorf("feuille de styles %s introuvable", name)
+	}
 	var failure error
-	out := fontURL.ReplaceAllFunc(css, func(match []byte) []byte {
-		name := string(fontURL.FindSubmatch(match)[1])
-		a, ok := loaded[name]
-		if !ok {
-			failure = fmt.Errorf("police %s introuvable", name)
+	out := cssURL.ReplaceAllFunc(sheet.raw, func(match []byte) []byte {
+		ref := string(cssURL.FindSubmatch(match)[1])
+		if externalURL.MatchString(ref) {
 			return match
 		}
-		return []byte("url('../" + name + "?v=" + a.version + "')")
+		target := path.Join(path.Dir(name), ref)
+		a, ok := loaded[target]
+		if !ok {
+			failure = fmt.Errorf("%s: fichier %s introuvable", name, target)
+			return match
+		}
+		return []byte("url('" + a.url(target) + "')")
 	})
 	return out, failure
 }
+
+func (a *asset) url(name string) string { return Prefix + name + "?v=" + a.version }
 
 // URL retourne l'adresse publique de l'asset name (ex. "css/styles.css"),
 // suffixée de l'empreinte de son contenu : elle change avec lui, ce qui permet
@@ -183,7 +196,7 @@ func URL(name string) string {
 	if !ok {
 		panic(fmt.Sprintf("asset statique inconnu: %q", name))
 	}
-	return Prefix + name + "?v=" + a.version
+	return a.url(name)
 }
 
 // Handler sert les assets sous Prefix.
@@ -229,17 +242,26 @@ func acceptsGzip(header string) bool {
 	wildcard := false
 	for _, part := range strings.Split(header, ",") {
 		coding, params, _ := strings.Cut(part, ";")
-		accepted := true
-		if key, value, ok := strings.Cut(strings.TrimSpace(params), "="); ok && strings.EqualFold(strings.TrimSpace(key), "q") {
-			q, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-			accepted = err == nil && q > 0
-		}
 		switch strings.ToLower(strings.TrimSpace(coding)) {
 		case "gzip":
-			return accepted
+			return !refused(params)
 		case "*":
-			wildcard = accepted
+			wildcard = !refused(params)
 		}
 	}
 	return wildcard
+}
+
+// refused indique si les paramètres d'un encodage portent un poids nul. Un poids
+// illisible n'est pas un refus : le défaut, 1, s'applique.
+func refused(params string) bool {
+	for _, param := range strings.Split(params, ";") {
+		key, value, _ := strings.Cut(param, "=")
+		if !strings.EqualFold(strings.TrimSpace(key), "q") {
+			continue
+		}
+		q, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		return err == nil && q <= 0
+	}
+	return false
 }
