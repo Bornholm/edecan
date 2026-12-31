@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,16 +122,25 @@ func TestEnsureTitleKeepsConcurrentRename(t *testing.T) {
 	}
 }
 
-// Les premières générations peuvent échouer : la première réponse vient alors
-// après les messages transmis au modèle.
+// Les premières générations peuvent échouer : la première réponse est tout de
+// même transmise au modèle, avec la question à laquelle elle répond.
 func TestEnsureTitleAfterFailedReplies(t *testing.T) {
-	svc, id := newTitleService(t, &captureAgent{title: "Titre"})
+	agent := &captureAgent{title: "Titre"}
+	svc, id := newTitleService(t, agent)
 	for range 5 {
 		say(t, svc, id, "Toujours rien ?", "")
 	}
 	say(t, svc, id, "Et maintenant ?", "Réponse")
+	say(t, svc, id, "Merci", "De rien")
 	if title, err := svc.EnsureTitle(context.Background(), id, 1); err != nil || title != "Titre" {
 		t.Fatalf("titre = %q, erreur = %v", title, err)
+	}
+	var got []string
+	for _, m := range agent.titleHistory {
+		got = append(got, m.Content)
+	}
+	if want := []string{"Toujours rien ?", "Toujours rien ?", "Et maintenant ?", "Réponse"}; !slices.Equal(got, want) {
+		t.Errorf("échanges soumis = %q, attendu %q", got, want)
 	}
 }
 

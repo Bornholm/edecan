@@ -42,7 +42,8 @@ type ChatService struct {
 	attachments     port.MessageAttachmentRepository
 	attachmentStore port.AttachmentStore
 	// titling porte, par session, la rédaction de titre en cours (cf.
-	// EnsureTitle) : un canal fermé à la fin.
+	// EnsureTitle) : un canal fermé à la fin. L'état est propre au processus ; à
+	// plusieurs, un titre serait rédigé deux fois, mais seul le premier est écrit.
 	titling sync.Map
 }
 

@@ -93,23 +93,27 @@ func (s *ChatService) storedTitle(ctx context.Context, sessionID model.SessionID
 }
 
 // titleContext retient les premiers échanges visibles de la conversation,
-// raccourcis. Retourne nil tant que l'agent n'a pas répondu — sa première
-// réponse peut venir après les messages retenus, si les générations précédentes
-// ont échoué.
+// raccourcis. Retourne nil tant que l'agent n'a pas répondu. La première réponse
+// est toujours retenue : si des générations ont échoué avant elle, ce sont les
+// questions qui la précèdent, et non les toutes premières, qui l'accompagnent.
 func titleContext(all []*model.Message) []model.Message {
-	history := make([]model.Message, 0, titleMaxMessages)
+	var history []model.Message
 	answered := false
 	for _, m := range all {
 		if m.IsToolTurn() || (m.Role != model.MessageRoleUser && m.Role != model.MessageRoleAssistant) {
 			continue
 		}
-		answered = answered || m.Role == model.MessageRoleAssistant
-		if len(history) < titleMaxMessages {
-			history = append(history, model.Message{
-				Role:    m.Role,
-				Content: model.Truncate(m.Content, titleMaxMessageRunes),
-			})
+		if len(history) == titleMaxMessages {
+			if answered {
+				break
+			}
+			history = history[1:]
 		}
+		answered = answered || m.Role == model.MessageRoleAssistant
+		history = append(history, model.Message{
+			Role:    m.Role,
+			Content: model.Truncate(m.Content, titleMaxMessageRunes),
+		})
 	}
 	if !answered {
 		return nil
