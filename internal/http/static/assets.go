@@ -109,13 +109,20 @@ func newAsset(name string, raw []byte) (*asset, error) {
 // image de conteneur à l'autre, et un type absent ferait refuser une police ou
 // une feuille de styles par le navigateur.
 func contentType(name string) string {
-	switch path.Ext(name) {
+	ext := strings.ToLower(path.Ext(name))
+	switch ext {
 	case ".css":
 		return "text/css; charset=utf-8"
 	case ".js":
 		return "text/javascript; charset=utf-8"
 	case ".woff2":
 		return "font/woff2"
+	case ".woff":
+		return "font/woff"
+	case ".ttf":
+		return "font/ttf"
+	case ".otf":
+		return "font/otf"
 	case ".svg":
 		return "image/svg+xml"
 	case ".webp":
@@ -123,7 +130,7 @@ func contentType(name string) string {
 	case ".txt":
 		return "text/plain; charset=utf-8"
 	}
-	if t := mime.TypeByExtension(path.Ext(name)); t != "" {
+	if t := mime.TypeByExtension(ext); t != "" {
 		return t
 	}
 	return "application/octet-stream"

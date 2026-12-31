@@ -18,9 +18,9 @@ Il est lu au démarrage. Le modifier demande donc de redémarrer edecán.
 | `logo.svg`, `logo.webp` ou `logo.png` | Optionnel. Remplace le pictogramme du rail (28 px de haut) et de la page de connexion (44 px). Le nom (`branding.title`) reste affiché à côté. |
 | Polices et images | Optionnelles, dans l'arborescence de votre choix. |
 
-Seuls les fichiers `.css`, `.woff2`, `.woff`, `.ttf`, `.otf`, `.svg`, `.png`, `.webp`, `.jpg` et `.jpeg` sont servis, et ils sont publics : la page de connexion en a besoin. Les fichiers cachés sont ignorés.
+Seuls les fichiers `.css`, `.woff2`, `.woff`, `.ttf`, `.otf`, `.svg`, `.png`, `.webp`, `.jpg` et `.jpeg` sont servis, et ils sont publics : la page de connexion en a besoin. Les fichiers cachés sont ignorés. Tous sont chargés en mémoire au démarrage : n'y laissez que ce que le thème emploie.
 
-Dans `theme.css`, les `url()` sont relatives à la feuille qui les contient. `@import './autre.css';` est admis sur un seul niveau. Un fichier introuvable ou un `@import` distant empêche edecán de démarrer, avec un message qui le nomme.
+Dans `theme.css`, les `url()` sont relatives à la feuille qui les contient, et ne peuvent viser que des fichiers du thème. `@import './autre.css';` est admis sur un seul niveau. Un fichier introuvable ou un `@import` distant empêche edecán de démarrer, avec un message qui le nomme.
 
 ## Exemple
 
@@ -67,5 +67,7 @@ Les jetons, leurs valeurs et leurs commentaires sont dans [`internal/http/static
 `--fg-on-primary` est la couleur du texte posé sur `--color-primary`. Elle doit rester lisible sur ce fond : au moins 4,5:1 de contraste.
 
 Un jeton peut n'être redéfini que dans une zone, par exemple `.edc-rail { --bg-surface: #0f2f3f; }` pour un rail sombre en mode clair.
+
+Avec un thème, edecán ne précharge plus sa propre police. Un thème qui la garde fonctionne ; elle s'affiche seulement un peu plus tard à la première visite.
 
 Tenez-vous-en aux jetons. Une règle qui vise les classes d'edecán fonctionne, mais ces classes peuvent changer d'une version à l'autre.

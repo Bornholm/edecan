@@ -31,9 +31,10 @@ var themeLogos = []string{"logo.svg", "logo.webp", "logo.png"}
 // toute configuration invalide : une police ou une feuille absente ne se verrait
 // sinon qu'à l'écran.
 func LoadTheme(fsys fs.FS) error {
-	loaded := maps.Clone(assets)
-	maps.DeleteFunc(loaded, func(name string, _ *asset) bool { return strings.HasPrefix(name, themePrefix) })
-	err := addFiles(loaded, fsys, themePrefix, func(name string) bool {
+	// Assemblé à part : la feuille du thème ne peut viser que ses fichiers, pas
+	// ceux d'edecán, qu'un `@import` retirerait des adresses servies.
+	theme := make(map[string]*asset)
+	err := addFiles(theme, fsys, themePrefix, func(name string) bool {
 		// Les répertoires cachés comptent aussi : un ConfigMap Kubernetes monte
 		// ses fichiers en double sous « ..data ».
 		return !strings.HasPrefix(name, ".") && !strings.Contains(name, "/.") &&
@@ -42,9 +43,12 @@ func LoadTheme(fsys fs.FS) error {
 	if err != nil {
 		return fmt.Errorf("thème: %w", err)
 	}
-	if err := bundle(themeStylesheet, loaded); err != nil {
+	if err := bundle(themeStylesheet, theme); err != nil {
 		return fmt.Errorf("thème: %w", err)
 	}
+	loaded := maps.Clone(assets)
+	maps.DeleteFunc(loaded, func(name string, _ *asset) bool { return strings.HasPrefix(name, themePrefix) })
+	maps.Copy(loaded, theme)
 	assets = loaded
 	return nil
 }

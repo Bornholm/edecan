@@ -48,7 +48,7 @@ func commentRoleLabel(ctx context.Context, role model.Role) string {
 // commentAvatarClass colore l'avatar d'un commentaire par rôle (indigo User,
 // bleu Support — cf. maquette), et non par hash de nom comme les autres
 // avatars : faute de rôle connu (commentaire ajouté hors edecán), on retombe
-// sur la classe neutre et une couleur dérivée du nom.
+// sur la classe neutre.
 func commentAvatarClass(role model.Role) string {
 	switch role {
 	case model.RoleUser:

@@ -1052,7 +1052,7 @@ a.edc-ticket-card:hover {
 }
 /* Logo d'un thème : montré tel quel, sans le fond du pictogramme par défaut. */
 .edc-rail__logo--theme,
-.edc-login__logo--theme {
+.edc-login__logo.edc-login__logo--theme {
   width: auto;
   background: none;
   border-radius: 0;

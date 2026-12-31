@@ -69,9 +69,11 @@ func TestLoadThemeRejectsBrokenTheme(t *testing.T) {
 	t.Cleanup(func() { assets = embedded })
 
 	for name, fsys := range map[string]fstest.MapFS{
-		"vide":           {},
-		"police absente": {"theme.css": file("@font-face{src:url(a.woff2)}")},
-		"import distant": {"theme.css": file("@import url('https://example.test/x.css');")},
+		"vide":                          {},
+		"police absente":                {"theme.css": file("@font-face{src:url(a.woff2)}")},
+		"import d'une feuille d'edecán": {"theme.css": file("@import './../css/styles.css';\n")},
+		"fichier d'edecán":              {"theme.css": file("a{src:url(../fonts/figtree-latin.woff2)}")},
+		"import distant":                {"theme.css": file("@import url('https://example.test/x.css');")},
 	} {
 		if err := LoadTheme(fsys); err == nil {
 			t.Errorf("%s : erreur attendue", name)
@@ -79,5 +81,8 @@ func TestLoadThemeRejectsBrokenTheme(t *testing.T) {
 	}
 	if ThemeStylesheet() != "" {
 		t.Error("un thème refusé reste actif")
+	}
+	if res := get(t, URL("css/styles.css"), nil); res.StatusCode != http.StatusOK {
+		t.Error("un thème refusé a retiré la feuille d'edecán")
 	}
 }
