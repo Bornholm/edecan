@@ -24,6 +24,8 @@ type forge struct {
 	// relevé, juste après la lecture correspondante.
 	setErr        error
 	onList, onGet func()
+	// onSet s'exécute avant que le changement d'état ne prenne effet.
+	onSet func()
 }
 
 func (f *forge) Create(_ context.Context, t model.NewTicket) (*model.Ticket, error) {
@@ -64,6 +66,10 @@ func (f *forge) ListUpdatedSince(_ context.Context, since time.Time) ([]model.Ti
 func (f *forge) SetStatus(_ context.Context, ref model.TicketRef, status model.TicketStatus) error {
 	if f.setErr != nil {
 		return f.setErr
+	}
+	if hook := f.onSet; hook != nil {
+		f.onSet = nil
+		hook()
 	}
 	f.tickets[ref].Status, f.tickets[ref].UpdatedAt = status, time.Now()
 	return nil
@@ -236,6 +242,39 @@ func TestNotifierOwnClosureDuringCheck(t *testing.T) {
 	}
 }
 
+// Un relevé commencé pendant l'appel à la forge lit le ticket encore ouvert : il
+// peut n'enregistrer ce qu'il a lu qu'une fois la clôture terminée, ou avant.
+func TestNotifierCheckDuringOwnClosure(t *testing.T) {
+	for _, late := range []bool{true, false} {
+		b := newNotifierBench(t)
+		read, saved, closed := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		b.forge.onGet = func() {
+			close(read)
+			if late {
+				<-closed
+			}
+		}
+		b.forge.onSet = func() {
+			go func() {
+				b.notifier.Check(context.Background())
+				close(saved)
+			}()
+			<-read
+			if !late {
+				<-saved
+			}
+		}
+		if err := b.tickets.SetStatus(context.Background(), "p", b.requester, model.RoleUser, "7", model.TicketStatusClosed); err != nil {
+			t.Fatal(err)
+		}
+		close(closed)
+		<-saved
+		if got := b.check(); len(got) != 0 {
+			t.Errorf("enregistrement tardif %v : le demandeur est prévenu de sa propre clôture : %+v", late, got)
+		}
+	}
+}
+
 func TestNotifierRetriesThenForgets(t *testing.T) {
 	b := newNotifierBench(t)
 	b.forge.comment("1", "Sacha", "Réponse")
@@ -271,7 +310,7 @@ func TestNotifierUntrackedAndDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.mappings.SaveFollowUp(ctx, m.ID, m.FollowUp, model.TicketFollowUp{}); err != nil {
+	if err := b.mappings.SaveFollowUp(ctx, m.ID, 0, model.TicketFollowUp{}); err != nil {
 		t.Fatal(err)
 	}
 	b.forge.comment("1", "Sacha", "Ancienne réponse")
@@ -284,7 +323,7 @@ func TestNotifierUntrackedAndDeleted(t *testing.T) {
 	}
 
 	delete(b.forge.tickets, "7")
-	if err := b.mappings.SaveFollowUp(ctx, m.ID, m.FollowUp, model.TicketFollowUp{}); err != nil {
+	if err := b.mappings.SaveFollowUp(ctx, m.ID, 0, model.TicketFollowUp{}); err != nil {
 		t.Fatal(err)
 	}
 	b.check()

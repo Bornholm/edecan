@@ -71,10 +71,11 @@ type TicketMappingRow struct {
 	CreatedAt       time.Time
 	Lang            string
 	// Suivi du ticket (cf. model.TicketFollowUp).
-	KnownStatus   string
-	LastCommentID string
-	LastCommentAt time.Time
-	CheckedAt     time.Time
+	KnownStatus    string
+	StatusRevision int
+	LastCommentID  string
+	LastCommentAt  time.Time
+	CheckedAt      time.Time
 }
 
 func (TicketMappingRow) TableName() string { return "ticket_mappings" }

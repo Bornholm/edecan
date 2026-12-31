@@ -107,10 +107,10 @@ func (n *TicketNotifier) checkBackend(ctx context.Context, id model.TicketBacken
 		}
 		if start.Sub(m.FollowUp.CheckedAt) > followUpMaxAge {
 			n.logger.WarnContext(ctx, "suivi de ticket périmé, repris de l'état actuel", "backend", id, "ticket", m.Ref, "checked_at", m.FollowUp.CheckedAt)
-			if err := n.mappings.SaveFollowUp(ctx, m.ID, m.FollowUp, model.TicketFollowUp{}); err != nil {
+			if err := n.mappings.SaveFollowUp(ctx, m.ID, m.FollowUp.StatusRevision, model.TicketFollowUp{}); err != nil {
 				return err
 			}
-			m.FollowUp = model.TicketFollowUp{}
+			m.FollowUp = model.TicketFollowUp{StatusRevision: m.FollowUp.StatusRevision}
 			continue
 		}
 		if m.FollowUp.CheckedAt.Before(since) {
@@ -127,21 +127,19 @@ func (n *TicketNotifier) checkBackend(ctx context.Context, id model.TicketBacken
 	}
 
 	var errs []error
+	var unchanged []model.TicketMappingID
 	for _, m := range mappings {
 		// Un ticket antérieur à cette fonctionnalité n'a pas de suivi : son état
 		// actuel sert de point de départ.
-		if updated[m.Ref] || m.FollowUp.Status == "" {
-			err = n.checkTicket(ctx, backend, m, start)
-		} else {
-			next := m.FollowUp
-			next.CheckedAt = start
-			err = n.mappings.SaveFollowUp(ctx, m.ID, m.FollowUp, next)
+		if !updated[m.Ref] && m.FollowUp.Status != "" {
+			unchanged = append(unchanged, m.ID)
+			continue
 		}
-		if err != nil {
+		if err := n.checkTicket(ctx, backend, m, start); err != nil {
 			errs = append(errs, fmt.Errorf("ticket %s: %w", m.Ref, err))
 		}
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, n.mappings.MarkChecked(ctx, unchanged, start))...)
 }
 
 func (n *TicketNotifier) checkTicket(ctx context.Context, backend port.TicketBackend, m *model.TicketMapping, at time.Time) error {
@@ -151,7 +149,7 @@ func (n *TicketNotifier) checkTicket(ctx context.Context, backend port.TicketBac
 		// l'utilisateur qui le retire (cf. TicketService.DeleteMapping).
 		next := m.FollowUp
 		next.Status, next.CheckedAt = model.TicketStatusClosed, at
-		return n.mappings.SaveFollowUp(ctx, m.ID, m.FollowUp, next)
+		return n.mappings.SaveFollowUp(ctx, m.ID, m.FollowUp.StatusRevision, next)
 	}
 	if err != nil {
 		return err
@@ -168,12 +166,8 @@ func (n *TicketNotifier) checkTicket(ctx context.Context, backend port.TicketBac
 			return err
 		}
 	}
-	next := current.FollowUp.Advance(ticket, at)
-	if current.FollowUp.Status != m.FollowUp.Status {
-		// Changé pendant ce relevé, donc plus récent que le ticket lu.
-		next.Status = current.FollowUp.Status
-	}
-	return n.mappings.SaveFollowUp(ctx, m.ID, current.FollowUp, next)
+	// La révision de m, et non de current : elle précède la lecture du ticket.
+	return n.mappings.SaveFollowUp(ctx, m.ID, m.FollowUp.StatusRevision, current.FollowUp.Advance(ticket, at))
 }
 
 // notify écrit au demandeur s'il y a du nouveau. Réponses et clôture relevées

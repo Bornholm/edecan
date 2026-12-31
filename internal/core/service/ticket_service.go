@@ -277,19 +277,20 @@ func (s *TicketService) SetStatus(ctx context.Context, projectID model.ProjectID
 	// Le demandeur n'a pas à être prévenu de ce qu'il fait lui-même. Noté avant
 	// l'appel au backend : fait après, un relevé intercalé verrait un
 	// changement encore inconnu et lui écrirait (cf. TicketNotifier).
-	if err := s.mappings.SetKnownStatus(ctx, mapping.ID, previous, status); err != nil {
+	if err := s.mappings.SetKnownStatus(ctx, mapping.ID, status); err != nil {
 		return err
 	}
 	// La suite ne dépend plus de la requête : abandonnée ici, elle laisserait un
 	// suivi contraire à l'état du ticket.
 	after := context.WithoutCancel(ctx)
 	if err := backend.SetStatus(ctx, ref, status); err != nil {
-		return errors.Join(err, s.mappings.SetKnownStatus(after, mapping.ID, status, previous))
+		return errors.Join(err, s.mappings.SetKnownStatus(after, mapping.ID, previous))
 	}
-	// Répété : un relevé a pu lire le ticket avant le changement et rétablir
-	// l'ancien état. Le ticket est modifié, un échec ici n'est donc pas celui de
-	// l'opération : il coûterait au pire un courriel superflu.
-	_ = s.mappings.SetKnownStatus(after, mapping.ID, previous, status)
+	// Répété : un relevé commencé pendant l'appel a pu lire le ticket avant le
+	// changement. Son enregistrement est corrigé s'il a déjà eu lieu, écarté
+	// sinon, la révision ayant changé. Le ticket étant modifié, un échec ici
+	// n'est pas celui de l'opération : il coûte au pire un courriel superflu.
+	_ = s.mappings.SetKnownStatus(after, mapping.ID, status)
 	return nil
 }
 

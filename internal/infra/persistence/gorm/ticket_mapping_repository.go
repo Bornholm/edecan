@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -79,13 +81,13 @@ func (r *ticketMappingRepository) ListByBackend(ctx context.Context, backendID m
 	return ticketMappingsFromRows(rows), nil
 }
 
-func (r *ticketMappingRepository) SaveFollowUp(ctx context.Context, id model.TicketMappingID, known, next model.TicketFollowUp) error {
+func (r *ticketMappingRepository) SaveFollowUp(ctx context.Context, id model.TicketMappingID, revision int, f model.TicketFollowUp) error {
 	err := r.db.WithContext(ctx).Model(&TicketMappingRow{}).Where("id = ?", uint(id)).
 		Updates(map[string]any{
-			"known_status":    gorm.Expr("CASE WHEN COALESCE(known_status, '') = ? THEN ? ELSE known_status END", string(known.Status), string(next.Status)),
-			"last_comment_id": next.LastCommentID,
-			"last_comment_at": next.LastCommentAt,
-			"checked_at":      next.CheckedAt,
+			"known_status":    gorm.Expr("CASE WHEN COALESCE(status_revision, 0) = ? THEN ? ELSE known_status END", revision, string(f.Status)),
+			"last_comment_id": f.LastCommentID,
+			"last_comment_at": f.LastCommentAt,
+			"checked_at":      f.CheckedAt,
 		}).Error
 	if err != nil {
 		return fmt.Errorf("suivi du ticket mapping %d: %w", id, err)
@@ -93,12 +95,26 @@ func (r *ticketMappingRepository) SaveFollowUp(ctx context.Context, id model.Tic
 	return nil
 }
 
-func (r *ticketMappingRepository) SetKnownStatus(ctx context.Context, id model.TicketMappingID, from, to model.TicketStatus) error {
-	err := r.db.WithContext(ctx).Model(&TicketMappingRow{}).
-		Where("id = ? AND known_status = ?", uint(id), string(from)).
-		Update("known_status", string(to)).Error
+func (r *ticketMappingRepository) SetKnownStatus(ctx context.Context, id model.TicketMappingID, status model.TicketStatus) error {
+	err := r.db.WithContext(ctx).Model(&TicketMappingRow{}).Where("id = ?", uint(id)).
+		Updates(map[string]any{
+			"known_status":    string(status),
+			"status_revision": gorm.Expr("COALESCE(status_revision, 0) + 1"),
+		}).Error
 	if err != nil {
 		return fmt.Errorf("état suivi du ticket mapping %d: %w", id, err)
+	}
+	return nil
+}
+
+func (r *ticketMappingRepository) MarkChecked(ctx context.Context, ids []model.TicketMappingID, at time.Time) error {
+	// Par lots : SQLite borne le nombre de paramètres d'une requête.
+	for batch := range slices.Chunk(ids, 1000) {
+		err := r.db.WithContext(ctx).Model(&TicketMappingRow{}).Where("id IN ?", batch).
+			Update("checked_at", at).Error
+		if err != nil {
+			return fmt.Errorf("date de relevé des ticket mappings: %w", err)
+		}
 	}
 	return nil
 }
@@ -135,10 +151,11 @@ func ticketMappingFromRow(row TicketMappingRow) model.TicketMapping {
 		CreatedAt:       row.CreatedAt,
 		Lang:            row.Lang,
 		FollowUp: model.TicketFollowUp{
-			Status:        model.TicketStatus(row.KnownStatus),
-			LastCommentID: row.LastCommentID,
-			LastCommentAt: row.LastCommentAt,
-			CheckedAt:     row.CheckedAt,
+			Status:         model.TicketStatus(row.KnownStatus),
+			StatusRevision: row.StatusRevision,
+			LastCommentID:  row.LastCommentID,
+			LastCommentAt:  row.LastCommentAt,
+			CheckedAt:      row.CheckedAt,
 		},
 	}
 }
@@ -159,6 +176,7 @@ func ticketMappingToRow(m model.TicketMapping) TicketMappingRow {
 		CreatedAt:       m.CreatedAt,
 		Lang:            m.Lang,
 		KnownStatus:     string(m.FollowUp.Status),
+		StatusRevision:  m.FollowUp.StatusRevision,
 		LastCommentID:   m.FollowUp.LastCommentID,
 		LastCommentAt:   m.FollowUp.LastCommentAt,
 		CheckedAt:       m.FollowUp.CheckedAt,

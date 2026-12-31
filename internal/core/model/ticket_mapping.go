@@ -27,6 +27,9 @@ type TicketMapping struct {
 type TicketFollowUp struct {
 	// Status est le dernier état connu. Vide ⇒ ticket jamais relevé.
 	Status TicketStatus
+	// StatusRevision augmente chaque fois que le demandeur change lui-même
+	// l'état de son ticket : un relevé commencé avant ne l'écrase pas.
+	StatusRevision int
 	// LastCommentID est le dernier commentaire relevé, LastCommentAt sa date —
 	// qui prend le relais si ce commentaire a été supprimé depuis.
 	LastCommentID string

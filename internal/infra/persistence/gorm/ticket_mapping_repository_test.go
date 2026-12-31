@@ -22,7 +22,7 @@ func TestTicketMappingWithoutFollowUp(t *testing.T) {
 	if err := repo.Save(ctx, m); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("UPDATE ticket_mappings SET lang = NULL, known_status = NULL, last_comment_id = NULL, last_comment_at = NULL, checked_at = NULL").Error; err != nil {
+	if err := db.Exec("UPDATE ticket_mappings SET lang = NULL, known_status = NULL, status_revision = NULL, last_comment_id = NULL, last_comment_at = NULL, checked_at = NULL").Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -31,7 +31,7 @@ func TestTicketMappingWithoutFollowUp(t *testing.T) {
 		t.Fatalf("mapping = %+v, erreur = %v", read, err)
 	}
 	next := model.TicketFollowUp{Status: model.TicketStatusOpen, CheckedAt: time.Now()}
-	if err := repo.SaveFollowUp(ctx, m.ID, read.FollowUp, next); err != nil {
+	if err := repo.SaveFollowUp(ctx, m.ID, read.FollowUp.StatusRevision, next); err != nil {
 		t.Fatal(err)
 	}
 	if read, err = repo.FindByRef(ctx, "f", "7"); err != nil || read.FollowUp.Status != model.TicketStatusOpen {
