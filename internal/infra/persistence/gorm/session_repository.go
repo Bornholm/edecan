@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -109,6 +111,54 @@ func (r *sessionRepository) fillExcerpts(ctx context.Context, u model.UserID, p 
 		}
 	}
 	return nil
+}
+
+// visibleMessage restreint les messages m à ceux que l'utilisateur voit : ni
+// tours d'outils, ni résumés internes.
+const visibleMessage = "m.session_id = s.id AND m.role IN ('user', 'assistant') AND COALESCE(m.tool_calls, '') = ''"
+
+func (r *sessionRepository) SearchByUserAndProject(ctx context.Context, u model.UserID, p model.ProjectID, words []string, limit int) ([]*model.SessionMatch, error) {
+	if len(words) == 0 {
+		return nil, nil
+	}
+
+	// Chaque mot compte pour un dans le classement des messages d'une session.
+	var score []string
+	var scoreArgs []any
+	where, whereArgs := []string{"s.user_id = ?", "s.project_id = ?"}, []any{uint(u), string(p)}
+	for _, word := range words {
+		score = append(score, "(instr(edc_fold(m.content), ?) > 0)")
+		scoreArgs = append(scoreArgs, word)
+		where = append(where, `(instr(edc_fold(s.title), ?) > 0 OR s.converted_ticket_ref = ? OR EXISTS (
+			SELECT 1 FROM messages m WHERE `+visibleMessage+` AND instr(edc_fold(m.content), ?) > 0))`)
+		whereArgs = append(whereArgs, word, strings.TrimPrefix(word, "#"), word)
+	}
+	matched := strings.Join(score, " + ")
+	query := `SELECT s.*, COALESCE((
+			SELECT m.content FROM messages m WHERE ` + visibleMessage + ` AND ` + matched + ` > 0
+			ORDER BY ` + matched + ` DESC, m.id LIMIT 1), '') AS message
+		FROM sessions s WHERE ` + strings.Join(where, " AND ") + `
+		ORDER BY s.updated_at DESC LIMIT ?`
+	args := slices.Concat(scoreArgs, scoreArgs, whereArgs, []any{limit})
+
+	var rows []struct {
+		SessionRow `gorm:"embedded"`
+		Message    string
+	}
+	if err := r.db.WithContext(ctx).Raw(query, args...).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("recherche de sessions: %w", err)
+	}
+
+	matches := make([]*model.SessionMatch, len(rows))
+	sessions := make([]*model.Session, len(rows))
+	for i, row := range rows {
+		matches[i] = &model.SessionMatch{Session: sessionFromRow(row.SessionRow), Message: row.Message}
+		sessions[i] = &matches[i].Session
+	}
+	if err := r.fillExcerpts(ctx, u, p, sessions); err != nil {
+		return nil, err
+	}
+	return matches, nil
 }
 
 // SetTitle utilise UpdateColumn, qui laisse updated_at inchangé : titrer une

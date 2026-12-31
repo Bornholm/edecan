@@ -37,23 +37,27 @@ func buildSessionEntries(ctx context.Context, sessions []*model.Session, activeI
 	now := time.Now()
 	entries := make([]page.SessionEntry, 0, len(sessions))
 	for _, s := range sessions {
-		idStr := strconv.FormatUint(uint64(s.ID), 10)
-		entry := page.SessionEntry{
-			ID:       idStr,
-			Title:    s.DisplayTitle(),
-			Untitled: s.Title == "",
-			Active:   idStr == activeID,
-			Period:   i18n.T(ctx, period(now, s.UpdatedAt)),
-			When:     formatWhen(ctx, now, s.UpdatedAt),
-			WhenFull: formatDateTime(ctx, s.UpdatedAt),
-			WhenISO:  s.UpdatedAt.UTC().Format(time.RFC3339),
-		}
-		if s.ConvertedTicketRef != nil {
-			entry.TicketRef = string(*s.ConvertedTicketRef)
-		}
-		entries = append(entries, entry)
+		entries = append(entries, buildSessionEntry(ctx, now, s, activeID))
 	}
 	return entries
+}
+
+func buildSessionEntry(ctx context.Context, now time.Time, s *model.Session, activeID string) page.SessionEntry {
+	idStr := strconv.FormatUint(uint64(s.ID), 10)
+	entry := page.SessionEntry{
+		ID:       idStr,
+		Title:    s.DisplayTitle(),
+		Untitled: s.Title == "",
+		Active:   idStr == activeID,
+		Period:   i18n.T(ctx, period(now, s.UpdatedAt)),
+		When:     formatWhen(ctx, now, s.UpdatedAt),
+		WhenFull: formatDateTime(ctx, s.UpdatedAt),
+		WhenISO:  s.UpdatedAt.UTC().Format(time.RFC3339),
+	}
+	if s.ConvertedTicketRef != nil {
+		entry.TicketRef = string(*s.ConvertedTicketRef)
+	}
+	return entry
 }
 
 // buildMessageProps projette l'historique en bulles de conversation. Les tours

@@ -754,6 +754,57 @@
   });
 })();
 
+// ── Module search : recherche de conversation ────────────────────────────────
+//
+// Ctrl K (ou Cmd K) place le curseur dans le champ, en ouvrant d'abord le rail
+// s'il est replié. Entrée ouvre le premier résultat, Échap vide le champ.
+(function () {
+  "use strict";
+
+  function onKeydown(evt) {
+    const field = document.querySelector("[data-edc-search]");
+    if (!field || evt.isComposing) {
+      return;
+    }
+    if ((evt.ctrlKey || evt.metaKey) && !evt.altKey && !evt.shiftKey && evt.key.toLowerCase() === "k") {
+      evt.preventDefault();
+      const toggle = document.querySelector("[data-edc-rail-toggle]");
+      if (toggle && toggle.offsetParent && toggle.getAttribute("aria-expanded") !== "true") {
+        toggle.click();
+      }
+      field.focus();
+      field.select();
+      return;
+    }
+    if (evt.target !== field) {
+      return;
+    }
+    if (evt.key === "Escape") {
+      // Échap arrête sinon la génération en cours (cf. module editor).
+      evt.preventDefault();
+      evt.stopPropagation();
+      if (field.value) {
+        field.value = "";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      } else {
+        field.blur();
+      }
+    } else if (evt.key === "Enter") {
+      evt.preventDefault();
+      const first = document.querySelector("#session-list .edc-session-item__link");
+      if (field.value && first) {
+        first.click();
+      }
+    }
+  }
+
+  window.edc.register("search", {
+    init: function () {
+      document.addEventListener("keydown", onKeydown, true);
+    },
+  });
+})();
+
 // ── Module attach : fichiers joints au message en préparation ────────────────
 //
 // Un <input type="file"> n'affiche rien d'utile par lui-même et ne permet pas de

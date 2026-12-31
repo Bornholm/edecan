@@ -6,6 +6,7 @@ import (
 	"edecan/internal/http/view/component"
 	"edecan/internal/http/view/layout"
 	"edecan/internal/i18n"
+	"edecan/internal/textsearch"
 )
 
 // SessionEntry est une entrée de la liste des sessions du projet
@@ -25,6 +26,10 @@ type SessionEntry struct {
 	When     string
 	WhenFull string
 	WhenISO  string
+	// Highlight et Snippet ne sont renseignés que sur un résultat de recherche :
+	// le titre et un extrait de message, mots trouvés repérés.
+	Highlight []textsearch.Segment
+	Snippet   []textsearch.Segment
 	TicketRef string // non vide ⇒ "A donné lieu au ticket #N" (SPEC §Handover, point 19)
 }
 
@@ -93,41 +98,12 @@ templ chatSidebar(props ChatProps) {
 			</button>
 		</form>
 	</div>
-	if len(props.Sessions) == 0 {
-		<div class="edc-rail__list-empty">{ i18n.T(ctx, "chat.no_sessions") }</div>
-	} else {
-		for i, s := range props.Sessions {
-			if startsPeriod(props.Sessions, i) {
-				<h2 class="edc-rail__group">{ s.Period }</h2>
-			}
-			<div class={ "edc-session-item", templ.KV("edc-session-item--active", s.Active) }>
-				<a class="edc-session-item__link" href={ templ.SafeURL(sessionHref(props.ProjectSlug, s.ID)) }>
-					<div class="edc-session-item__row">
-						@sessionRailTitle(s.ID, s.Title, false)
-					</div>
-					<div class="edc-session-item__meta">
-						<time class="edc-session-item__when" datetime={ s.WhenISO } title={ s.WhenFull }>{ s.When }</time>
-						if s.TicketRef != "" {
-							<span class="edc-session-item__chip edc-session-item__chip--ticket">#{ s.TicketRef }</span>
-						}
-					</div>
-				</a>
-				if s.TicketRef == "" {
-					<form
-						method="post"
-						action={ templ.SafeURL(sessionHref(props.ProjectSlug, s.ID) + "/delete") }
-						onsubmit={ confirmScript(i18n.T(ctx, "chat.delete_session_confirm")) }
-					>
-						<button type="submit" class="edc-session-item__delete" aria-label={ i18n.T(ctx, "chat.delete_session") }>
-							<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-								<path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0l-1 14a2 2 0 01-2 2H7a2 2 0 01-2-2L4 6"></path>
-							</svg>
-						</button>
-					</form>
-				}
-			</div>
-		}
+	if len(props.Sessions) > 0 {
+		@sessionSearch(props.ProjectSlug, props.CurrentSession)
 	}
+	<div id="session-list">
+		@SessionList(props.ProjectSlug, props.Sessions)
+	</div>
 }
 
 // Chat est la vue Session : rail latéral avec la liste des sessions,
