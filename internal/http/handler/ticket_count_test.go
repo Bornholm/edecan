@@ -30,6 +30,8 @@ type slowForge struct {
 	current, peak int
 	reads         atomic.Int32
 	down          bool
+	// onGet s'exécute au début de la première lecture.
+	onGet func()
 }
 
 func (f *slowForge) Get(ctx context.Context, ref model.TicketRef) (*model.Ticket, error) {
@@ -37,7 +39,12 @@ func (f *slowForge) Get(ctx context.Context, ref model.TicketRef) (*model.Ticket
 	f.mu.Lock()
 	f.current++
 	f.peak = max(f.peak, f.current)
+	hook := f.onGet
+	f.onGet = nil
 	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	defer func() {
 		f.mu.Lock()
 		f.current--
@@ -107,8 +114,11 @@ func TestTicketCount(t *testing.T) {
 
 	// Page quittée pendant la lecture : rien n'est gardé de ce qui manque.
 	cancelled, cancel := context.WithCancel(ctx)
-	time.AfterFunc(5*time.Millisecond, cancel)
+	forge.onGet = cancel
 	requestTicketCount(cancelled, h, "p")
+	if n := h.TicketCardsCache.Len(); n != 0 || cancelled.Err() == nil {
+		t.Errorf("%d liste gardée après une lecture interrompue", n)
+	}
 
 	w := requestTicketCount(ctx, h, "p")
 	if want := fmt.Sprint(ticketCountTotal - 1); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), ">"+want+"<") {

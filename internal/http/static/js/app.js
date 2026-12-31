@@ -883,7 +883,9 @@
   const HOVER_MS = 65; // écarte un simple passage de la souris sur la liste
   const PREFETCH_TTL_MS = 5000; // aligné sur le max-age du serveur
   const prefetched = new Map();
+  const SCROLL_MS = 150;
   let hover = null;
+  let lastScroll = 0;
 
   function link(evt) {
     return evt.target.closest ? evt.target.closest("a[data-edc-session]") : null;
@@ -941,10 +943,22 @@
       document.addEventListener("pointerover", function (evt) {
         const a = link(evt);
         window.clearTimeout(hover);
-        if (a && evt.pointerType === "mouse") {
+        if (a && evt.pointerType === "mouse" && Date.now() - lastScroll > SCROLL_MS) {
           hover = window.setTimeout(prefetch, HOVER_MS, a);
         }
       });
+      // Faire défiler la liste fait passer ses liens sous une souris immobile :
+      // ce n'est pas en survoler un.
+      document.addEventListener(
+        "scroll",
+        function (evt) {
+          if (evt.target.querySelector("a[data-edc-session]")) {
+            lastScroll = Date.now();
+            window.clearTimeout(hover);
+          }
+        },
+        { capture: true, passive: true },
+      );
       document.addEventListener("pointerdown", function (evt) {
         const a = link(evt);
         if (a && evt.button === 0) {
