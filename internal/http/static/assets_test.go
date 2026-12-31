@@ -118,6 +118,11 @@ func TestLoadRejectsBrokenStylesheet(t *testing.T) {
 		},
 		"police absente": {"css/styles.css": {Data: []byte("a{src:url('../fonts/x.woff2')}")}},
 		"image absente":  {"css/styles.css": {Data: []byte("a{background:url(x.svg)}")}},
+		// Un dossier n'est pas un fichier servi. Les feuilles embarquées étant
+		// chargées à l'initialisation du paquet, ces tests-ci échoueraient avant
+		// qu'un tel binaire soit livré.
+		"dossier parent": {"css/styles.css": {Data: []byte("a{clip-path:url('../#clip')}")}},
+		"dossier":        {"css/styles.css": {Data: []byte("a{mask:url('img/#x')}")}, "css/img/x.svg": {Data: []byte("<svg/>")}},
 	}
 	for name, fsys := range tests {
 		t.Run(name, func(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/a-h/templ"
@@ -30,15 +31,23 @@ func TestBaseReferencesVersionedAssets(t *testing.T) {
 	}
 }
 
-// Le test précédent ne rend que Base : celui-ci couvre les autres gabarits.
+// Le test précédent ne rend que Base : celui-ci couvre les autres gabarits et le
+// code Go de la couche HTTP, hors du paquet static qui construit ces adresses.
 func TestTemplatesUseStaticURL(t *testing.T) {
-	views := os.DirFS("..")
-	err := fs.WalkDir(views, ".", func(name string, _ fs.DirEntry, err error) error {
-		if err != nil || path.Ext(name) != ".templ" {
+	literal := regexp.MustCompile("[\"'`(]/static/")
+	sources := os.DirFS("../..")
+	err := fs.WalkDir(sources, ".", func(name string, _ fs.DirEntry, err error) error {
+		if err != nil {
 			return err
 		}
-		src, err := fs.ReadFile(views, name)
-		if bytes.Contains(src, []byte(`"/static/`)) {
+		if name == "static" {
+			return fs.SkipDir
+		}
+		if ext := path.Ext(name); ext != ".templ" && ext != ".go" || strings.HasSuffix(name, "_test.go") {
+			return nil
+		}
+		src, err := fs.ReadFile(sources, name)
+		if literal.Match(src) {
 			t.Errorf("%s : asset référencé sans static.URL", name)
 		}
 		return err
