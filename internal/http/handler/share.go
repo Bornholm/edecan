@@ -8,7 +8,6 @@ import (
 	"edecan/internal/core/model"
 	"edecan/internal/http/view/component"
 	"edecan/internal/http/view/page"
-	"edecan/internal/i18n"
 )
 
 // shareURL compose l'URL publique absolue d'un partage à partir de la BaseURL
@@ -92,7 +91,7 @@ func (h *Handlers) PublicShareHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // anonymizeMessages projette les messages en props d'affichage sans aucune
-// donnée identifiante : libellé d'auteur générique, pas d'horodatage, pas de
+// donnée identifiante : ni auteur, ni horodatage, ni
 // raisonnement interne (PLAN-UX-CHAT §Phase 4, points sécurité).
 func anonymizeMessages(ctx context.Context, messages []*model.Message) []component.ChatMessageProps {
 	props := make([]component.ChatMessageProps, 0, len(messages))
@@ -100,7 +99,6 @@ func anonymizeMessages(ctx context.Context, messages []*model.Message) []compone
 		props = append(props, component.ChatMessageProps{
 			Role:        string(m.Role),
 			Content:     m.Content,
-			AuthorName:  i18n.T(ctx, "role.user"),
 			Attachments: attachmentChips(m.Attachments),
 		})
 	}

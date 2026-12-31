@@ -60,8 +60,8 @@
 
   /* Foregrounds */
   --fg-1: #E6E9F4;
-  --fg-2: #8892B0;
-  --fg-3: #50597A;
+  --fg-2: #A3ACC8;
+  --fg-3: #8089AB;
   --fg-inverse: #0B0D17;
   --fg-on-primary: #FFFFFF; /* texte et icônes posés sur --color-primary */
 
@@ -70,7 +70,7 @@
   --color-primary-hover:  #4F46E5;
   --color-primary-active: #4338CA;
   --color-primary-subtle: rgba(99, 102, 241, 0.14);
-  --color-primary-text:   #818CF8;
+  --color-primary-text:   #A5B4FC;
   --color-primary-border: rgba(99, 102, 241, 0.35);
 
   /* Borders */
@@ -108,17 +108,17 @@
   --status-open-text:    #4ADE80;
   --status-closed:       #4A5370;
   --status-closed-subtle:rgba(74, 83, 112, 0.3);
-  --status-closed-text:  #8892B0;
+  --status-closed-text:  #A3ACC8;
   --status-pending:      #F59E0B;
   --status-pending-subtle:rgba(245, 158, 11, 0.13);
   --status-pending-text: #FBBF24;
   --status-ai:           #6366F1;
   --status-ai-subtle:    rgba(99, 102, 241, 0.14);
-  --status-ai-text:      #818CF8;
+  --status-ai-text:      #A5B4FC;
 
   /* Role tokens */
   --role-user-bg:    rgba(99, 102, 241, 0.14);
-  --role-user-text:  #818CF8;
+  --role-user-text:  #A5B4FC;
   --role-support-bg: rgba(14, 165, 233, 0.13);
   --role-support-text: #38BDF8;
 
@@ -142,7 +142,7 @@
   /* Foregrounds */
   --fg-1: #0E1020;
   --fg-2: #3D4568;
-  --fg-3: #8892B0;
+  --fg-3: #5A6488;
   --fg-inverse: #FFFFFF;
   --fg-on-primary: #FFFFFF;
 
@@ -163,36 +163,36 @@
   --color-success:        #16A34A;
   --color-success-subtle: rgba(22, 163, 74, 0.08);
   --color-success-border: rgba(22, 163, 74, 0.25);
-  --color-success-text:   #16A34A;
+  --color-success-text:   #15703A;
 
   /* Semantic — warning */
   --color-warning:        #D97706;
   --color-warning-subtle: rgba(217, 119, 6, 0.08);
   --color-warning-border: rgba(217, 119, 6, 0.25);
-  --color-warning-text:   #D97706;
+  --color-warning-text:   #92500A;
 
   /* Semantic — error */
   --color-error:        #DC2626;
   --color-error-subtle: rgba(220, 38, 38, 0.08);
   --color-error-border: rgba(220, 38, 38, 0.25);
-  --color-error-text:   #DC2626;
+  --color-error-text:   #B91C1C;
 
   /* Semantic — info */
   --color-info:        #0284C7;
   --color-info-subtle: rgba(2, 132, 199, 0.08);
   --color-info-border: rgba(2, 132, 199, 0.25);
-  --color-info-text:   #0284C7;
+  --color-info-text:   #0369A1;
 
   /* edecàn status tokens */
   --status-open:          #16A34A;
   --status-open-subtle:   rgba(22, 163, 74, 0.08);
-  --status-open-text:     #16A34A;
+  --status-open-text:     #15703A;
   --status-closed:        #6B7280;
   --status-closed-subtle: rgba(107, 114, 128, 0.12);
-  --status-closed-text:   #6B7280;
+  --status-closed-text:   #5A6488;
   --status-pending:       #D97706;
   --status-pending-subtle:rgba(217, 119, 6, 0.08);
-  --status-pending-text:  #D97706;
+  --status-pending-text:  #92500A;
   --status-ai:            #4F46E5;
   --status-ai-subtle:     rgba(79, 70, 229, 0.08);
   --status-ai-text:       #4F46E5;
@@ -201,7 +201,7 @@
   --role-user-bg:      rgba(79, 70, 229, 0.08);
   --role-user-text:    #4F46E5;
   --role-support-bg:   rgba(2, 132, 199, 0.08);
-  --role-support-text: #0284C7;
+  --role-support-text: #0369A1;
 
   /* Code blocks */
   --bg-code:     #F1F3FB;

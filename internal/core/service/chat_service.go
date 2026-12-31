@@ -350,6 +350,9 @@ func (s *ChatService) UserMessage(ctx context.Context, sessionID model.SessionID
 	if msg == nil || msg.SessionID != sessionID || msg.Role != model.MessageRoleUser {
 		return nil, ErrNotFound
 	}
+	if err := s.hydrateAttachments(ctx, []*model.Message{msg}); err != nil {
+		return nil, err
+	}
 	return msg, nil
 }
 

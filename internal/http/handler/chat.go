@@ -53,6 +53,7 @@ func buildSessionEntry(ctx context.Context, now time.Time, s *model.Session, act
 		When:     formatWhen(ctx, now, s.UpdatedAt),
 		WhenFull: formatDateTime(ctx, s.UpdatedAt),
 		WhenISO:  s.UpdatedAt.UTC().Format(time.RFC3339),
+		Started:  formatDateTime(ctx, s.CreatedAt),
 	}
 	if s.ConvertedTicketRef != nil {
 		entry.TicketRef = string(*s.ConvertedTicketRef)
@@ -67,7 +68,7 @@ func buildSessionEntry(ctx context.Context, now time.Time, s *model.Session, act
 // editable ouvre l'action « Modifier » sur les messages de l'utilisateur — elle
 // rembobine la conversation, ce qui est refusé sur une session déjà convertie
 // en ticket (cf. ChatService.EditUserMessage, qui reste l'autorité).
-func buildMessageProps(ctx context.Context, messages []*model.Message, authorName, slug, sessionID string, editable bool) []component.ChatMessageProps {
+func buildMessageProps(ctx context.Context, messages []*model.Message, slug, sessionID string, editable bool) []component.ChatMessageProps {
 	props := make([]component.ChatMessageProps, 0, len(messages))
 	for _, m := range messages {
 		if m.IsToolTurn() {
@@ -78,7 +79,6 @@ func buildMessageProps(ctx context.Context, messages []*model.Message, authorNam
 			Content:     m.Content,
 			Reasoning:   m.Reasoning,
 			Timestamp:   formatTime(ctx, m.CreatedAt),
-			AuthorName:  authorName,
 			Attachments: attachmentChips(m.Attachments),
 		}
 		if editable && m.Role == model.MessageRoleUser {
@@ -235,8 +235,9 @@ func (h *Handlers) SessionView(w http.ResponseWriter, r *http.Request) {
 		ActiveTicketCount:  activeTicketCount,
 		TicketCountPending: ticketCountPending,
 		CanAttach:          h.ChatService.AttachmentsEnabled(),
+		AttachLimits:       attachLimits(ctx),
 		CurrentSession:     &current,
-		Messages:           buildMessageProps(ctx, messages, user.DisplayName, slug, sessionIDStr, current.TicketRef == ""),
+		Messages:           buildMessageProps(ctx, messages, slug, sessionIDStr, current.TicketRef == ""),
 	}
 	if boosted(w, r) {
 		render(w, r, page.ChatContent(props))
@@ -287,8 +288,12 @@ func (h *Handlers) PostMessage(w http.ResponseWriter, r *http.Request) {
 	// requête ordinaire (urlencoded) traverse la même lecture sans dommage,
 	// ParseMultipartForm retombant alors sur le corps de formulaire classique.
 	files, cleanup, err := h.formAttachments(w, r)
+	if errors.Is(err, errTooManyFiles) {
+		writeChatNotice(w, r, attachLimits(ctx).TooMany)
+		return
+	}
 	if err != nil {
-		writeChatNotice(w, r, i18n.T(ctx, "chat.upload_too_large"))
+		writeChatNotice(w, r, attachLimits(ctx).TooLarge)
 		return
 	}
 	defer cleanup()
@@ -311,12 +316,14 @@ func (h *Handlers) PostMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Distingue l'envoi des refus, qui répondent aussi un encart à afficher : la
+	// saisie n'est vidée que dans ce cas (cf. app.js, module composer).
+	w.Header().Set("X-Edc-Sent", "1")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	userProps := component.ChatMessageProps{
 		Role:        "user",
 		Content:     msg.Content,
 		Timestamp:   formatTime(ctx, msg.CreatedAt),
-		AuthorName:  user.DisplayName,
 		Attachments: attachmentChips(msg.Attachments),
 		// Le message tout juste envoyé est rééditable comme les autres : sans
 		// cela, l'action n'apparaîtrait qu'au rechargement de la page — alors
@@ -367,9 +374,14 @@ func writeSSEComment(w http.ResponseWriter, flusher http.Flusher, text string) {
 	flusher.Flush()
 }
 
-func writeAssistantFragment(w http.ResponseWriter, flusher http.Flusher, r *http.Request, content, reasoning string, tools []string, streaming bool) {
+// writeAssistantFragment envoie la réponse de l'agent, dans son état actuel ou,
+// si doneAt n'est pas nul, terminée à cette date.
+func writeAssistantFragment(w http.ResponseWriter, flusher http.Flusher, r *http.Request, content, reasoning string, tools []string, doneAt time.Time) {
 	var buf bytes.Buffer
-	props := component.ChatMessageProps{Role: "assistant", Content: content, Reasoning: reasoning, Tools: tools, IsStreaming: streaming}
+	props := component.ChatMessageProps{Role: "assistant", Content: content, Reasoning: reasoning, Tools: tools, IsStreaming: doneAt.IsZero()}
+	if !doneAt.IsZero() {
+		props.Timestamp = formatTime(r.Context(), doneAt)
+	}
 	if err := component.ChatMessage(props).Render(r.Context(), &buf); err != nil {
 		return
 	}
@@ -507,7 +519,7 @@ func (h *Handlers) StreamReply(w http.ResponseWriter, r *http.Request) {
 	} else if reply != nil {
 		h.Logger.InfoContext(reqCtx, "flux SSE rouvert sur une réponse déjà produite, génération non relancée", "session_id", sessionID)
 		writeStreamStatus(w, flusher, r, "", false)
-		writeAssistantFragment(w, flusher, r, reply.Content, reply.Reasoning, nil, false)
+		writeAssistantFragment(w, flusher, r, reply.Content, reply.Reasoning, nil, reply.CreatedAt)
 		writeSSE(w, flusher, "done", "ok")
 		return
 	}
@@ -570,7 +582,7 @@ loop:
 				// Raisonnement (« thinking ») : accumulé et ré-affiché dans la
 				// section repliable au-dessus de la bulle, avant tout contenu.
 				reasoning.WriteString(chunk.Reasoning)
-				writeAssistantFragment(w, flusher, r, content.String(), reasoning.String(), tools, true)
+				writeAssistantFragment(w, flusher, r, content.String(), reasoning.String(), tools, time.Time{})
 			case chunk.Tool != nil:
 				h.handleToolChunk(ctx, w, flusher, r, chunk.Tool, &content, &reasoning, &tools)
 			case len(chunk.ToolTurn) > 0:
@@ -583,7 +595,11 @@ loop:
 					writeStreamStatus(w, flusher, r, "", false)
 					statusCleared = true
 				}
-				writeAssistantFragment(w, flusher, r, content.String(), reasoning.String(), tools, !chunk.Done)
+				var doneAt time.Time
+				if chunk.Done {
+					doneAt = time.Now()
+				}
+				writeAssistantFragment(w, flusher, r, content.String(), reasoning.String(), tools, doneAt)
 				if chunk.Done {
 					break loop
 				}
@@ -609,7 +625,7 @@ loop:
 			if err := h.ChatService.FinalizeReply(persistCtx, sessionID, content.String(), reasoning.String(), toolTurns); err != nil {
 				h.Logger.ErrorContext(persistCtx, "persistance de la réponse interrompue", "error", err)
 			}
-			writeAssistantFragment(w, flusher, r, content.String(), reasoning.String(), tools, false)
+			writeAssistantFragment(w, flusher, r, content.String(), reasoning.String(), tools, time.Now())
 		} else {
 			// Rien n'a été produit : on retire la bulle en attente plutôt que de
 			// laisser des points de frappe figés sous un flux clos.
@@ -657,7 +673,7 @@ loop:
 	// Ré-émission de la bulle finale sans curseur (section de raisonnement
 	// repliée) : garantit qu'aucun fragment « streaming » ne reste affiché si le
 	// flux s'est clos sans fragment Done.
-	writeAssistantFragment(w, flusher, r, content.String(), reasoning.String(), tools, false)
+	writeAssistantFragment(w, flusher, r, content.String(), reasoning.String(), tools, time.Now())
 	writeSSE(w, flusher, "done", "ok")
 }
 
@@ -667,7 +683,7 @@ func (h *Handlers) handleToolChunk(ctx context.Context, w http.ResponseWriter, f
 	switch tool.Phase {
 	case port.ToolPhaseStart:
 		*tools = append(*tools, tool.Name)
-		writeAssistantFragment(w, flusher, r, content.String(), reasoning.String(), *tools, true)
+		writeAssistantFragment(w, flusher, r, content.String(), reasoning.String(), *tools, time.Time{})
 		writeStreamStatus(w, flusher, r, i18n.T(ctx, "stream.status_tool", "Tool", tool.Name), true)
 	case port.ToolPhaseEnd:
 		if tool.Err != nil {
@@ -768,9 +784,8 @@ func (h *Handlers) EditMessageForm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	render(w, r, component.ChatMessageEditor(component.ChatMessageEditorProps{
-		Href:       messageHref(slug, sessionIDStr, msg.ID),
-		Content:    msg.Content,
-		AuthorName: user.DisplayName,
+		Href:    messageHref(slug, sessionIDStr, msg.ID),
+		Content: msg.Content,
 	}))
 }
 
@@ -794,11 +809,11 @@ func (h *Handlers) MessageView(w http.ResponseWriter, r *http.Request) {
 	}
 
 	render(w, r, component.ChatMessage(component.ChatMessageProps{
-		Role:       string(msg.Role),
-		Content:    msg.Content,
-		Timestamp:  formatTime(ctx, msg.CreatedAt),
-		AuthorName: user.DisplayName,
-		Href:       messageHref(slug, sessionIDStr, msg.ID),
+		Role:        string(msg.Role),
+		Content:     msg.Content,
+		Timestamp:   formatTime(ctx, msg.CreatedAt),
+		Href:        messageHref(slug, sessionIDStr, msg.ID),
+		Attachments: attachmentChips(msg.Attachments),
 	}))
 }
 
@@ -848,7 +863,7 @@ func (h *Handlers) EditMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	render(w, r, page.ConversationFragment(slug, sessionIDStr,
-		buildMessageProps(ctx, messages, user.DisplayName, slug, sessionIDStr, true)))
+		buildMessageProps(ctx, messages, slug, sessionIDStr, true)))
 }
 
 // messageParams extrait le couple (session, message) de l'URL, en répondant

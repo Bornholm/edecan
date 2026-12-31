@@ -6,7 +6,6 @@
 
 :root {
   --content-max-width: 880px;
-  --chat-max-width: 960px;
   --panel-width: 320px;
   --rail-width: 272px;
 }
@@ -394,6 +393,16 @@
   flex-shrink: 0;
 }
 
+/* Texte réservé aux lecteurs d'écran. */
+.edc-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* ── ChatMessage ── */
 .edc-message {
   display: flex;
@@ -407,8 +416,18 @@
      casse l'alignement au lieu de laisser jouer le overflow-x interne. */
   min-width: 0;
 }
+/* Une réponse en cours est réaffichée à chaque fragment reçu : l'animation y
+   repartirait sans cesse et laisserait le texte presque transparent. */
+[sse-swap] > .edc-message {
+  animation: none;
+}
 .edc-message--user {
   flex-direction: row-reverse;
+}
+/* Un nouvel échange se détache du précédent plus nettement que la réponse de sa
+   question. */
+.edc-message--assistant + .edc-message--user {
+  margin-top: var(--space-4);
 }
 
 .edc-message--system {
@@ -426,32 +445,13 @@
   letter-spacing: var(--tracking-wide);
 }
 
-.edc-message__avatar {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 700;
-  flex-shrink: 0;
-  font-family: var(--font-sans);
-  background: var(--bg-raised);
-  border: 1px solid var(--border-default);
-  color: var(--fg-2);
-}
-.edc-message__avatar--ai {
-  background: var(--color-primary-subtle);
-  border-color: var(--color-primary-border);
-  color: var(--color-primary-text);
-}
-
 .edc-message__col {
+  /* Contient les libellés .edc-sr-only : sans repère, leur position absolue
+     allongerait la page entière. */
+  position: relative;
   display: flex;
   flex-direction: column;
-  max-width: 80%;
-  gap: 4px;
+  gap: 8px;
   /* Autorise la colonne à rétrécir sous la largeur intrinsèque de la bulle
      (cf. .edc-message) : c'est ce qui permet à un tableau/bloc de code large
      de défiler à l'intérieur plutôt que d'élargir toute la conversation. */
@@ -459,18 +459,17 @@
 }
 .edc-message--user .edc-message__col {
   align-items: flex-end;
+  max-width: 82%;
 }
+/* La réponse occupe la colonne, sans bulle : c'est elle qu'on vient lire. */
 .edc-message--assistant .edc-message__col {
   align-items: flex-start;
+  width: 100%;
 }
 
 .edc-message__bubble {
-  padding: 10px 14px;
   font-size: var(--text-base);
   line-height: var(--leading-relaxed);
-  box-shadow: var(--shadow-xs);
-  border-radius: var(--radius-md) var(--radius-lg) var(--radius-lg)
-    var(--radius-md);
   /* Bornée à la colonne, et casse les mots trop longs (URL, chemins) plutôt
      que de déborder — les blocs pré/tables gèrent leur propre défilement. */
   max-width: 100%;
@@ -478,16 +477,10 @@
   overflow-wrap: break-word;
 }
 .edc-message--user .edc-message__bubble {
-  background: var(--color-primary);
-  color: var(--fg-on-primary);
-  border: none;
-  border-radius: var(--radius-lg) var(--radius-md) var(--radius-md)
-    var(--radius-lg);
-}
-.edc-message--assistant .edc-message__bubble {
-  background: var(--bg-raised);
-  color: var(--fg-1);
-  border: 1px solid var(--border-default);
+  padding: 10px 16px;
+  background: var(--bg-overlay);
+  border-radius: var(--radius-xl) var(--radius-xl) var(--radius-sm)
+    var(--radius-xl);
 }
 
 /* Images insérées par l'agent dans sa réponse — typiquement une capture
@@ -516,45 +509,59 @@
   animation: edc-cursor-blink 1s ease infinite;
 }
 
+/* Pied de message : actions puis heure, sur une ligne. */
+.edc-message__foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+.edc-message__foot:empty {
+  display: none;
+}
 .edc-message__timestamp {
   font-size: var(--text-xs);
   color: var(--fg-3);
   padding: 0 2px;
 }
 
-/* Actions de message (copie Markdown) : révélées au survol de la bulle ou au
-   focus clavier ; alignées comme la colonne (droite pour User, gauche pour
-   l'agent). cf. component.ChatMessage + app.js module copy. */
+/* Actions de message (copie Markdown, correction) : toujours visibles sous une
+   réponse, révélées au survol ou au focus clavier sous une question. cf.
+   component.ChatMessage + app.js module copy. */
 .edc-message__actions {
   display: flex;
-  gap: 4px;
-  opacity: 0;
+  gap: 2px;
   transition: opacity var(--transition-fast);
 }
-.edc-message:hover .edc-message__actions,
-.edc-message__actions:focus-within {
+.edc-message--user .edc-message__actions {
+  opacity: 0;
+}
+.edc-message--user:hover .edc-message__actions,
+.edc-message--user .edc-message__actions:focus-within {
   opacity: 1;
 }
 .edc-message__action {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: var(--bg-raised);
-  border: 1px solid var(--border-subtle);
+  background: none;
+  border: none;
   cursor: pointer;
   color: var(--fg-2);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   line-height: 1;
-  padding: 6px 10px;
+  padding: 6px 8px;
   border-radius: var(--radius-md);
-  transition: color var(--transition-fast), background var(--transition-fast),
-    border-color var(--transition-fast);
+  transition: color var(--transition-fast), background var(--transition-fast);
 }
 .edc-message__action:hover {
   color: var(--fg-1);
-  background: var(--bg-surface);
-  border-color: var(--border-default);
+  background: var(--bg-overlay);
+}
+/* La première action s'aligne sur le texte de la réponse, pas son fond. */
+.edc-message--assistant .edc-message__actions {
+  margin-left: -8px;
 }
 .edc-message__action svg {
   width: 15px;
@@ -612,29 +619,29 @@
   gap: 6px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  color: var(--color-primary-text);
-  background: var(--color-primary-subtle);
-  border: 1px solid var(--color-primary-border);
-  border-radius: var(--radius-full);
-  padding: 3px 10px;
+  color: var(--fg-2);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 3px 9px;
 }
 /* Multiplicateur d'appels successifs au même outil (cf. component.groupTools) :
    variante tonale de la pastille, lisible sans capter l'œil avant le nom. */
 .edc-tools__count {
   font-variant-numeric: tabular-nums;
-  opacity: 0.65;
+  color: var(--fg-3);
 }
 .edc-tools__dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--color-primary-text);
+  background: var(--color-success);
   flex-shrink: 0;
 }
 /* Tant que l'agent résout ses outils (réponse encore en cours), les points
    pulsent pour signaler l'activité ; une fois la réponse figée, ils restent
    fixes comme trace des outils utilisés. */
 .edc-tools--active .edc-tools__dot {
+  background: var(--color-primary-text);
   animation: edc-tool-pulse 1.2s ease-in-out infinite;
 }
 @keyframes edc-tool-pulse {
@@ -660,9 +667,9 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--text-xs);
-  color: var(--fg-3);
-  padding: 2px 2px 6px;
+  font-size: var(--text-sm);
+  color: var(--fg-2);
+  padding: 2px 0 6px;
 }
 /* Compteur « · depuis N s » incrémenté côté client pendant un appel d'outil
    (cf. app.js module stream). */
@@ -864,11 +871,6 @@
   color: var(--fg-code);
 }
 .edc-prose pre code {
-  color: inherit;
-}
-/* Sur le fond de la bulle utilisateur, les couleurs prévues pour les surfaces
-   seraient illisibles. */
-.edc-message--user .edc-message__bubble :is(a, :not(pre) > code) {
   color: inherit;
 }
 
@@ -1201,9 +1203,11 @@ html[data-theme="light"] .edc-theme-icon--moon {
   flex: 1;
 }
 .edc-rail__navitem:hover {
-  opacity: 0.85;
+  background: var(--bg-overlay);
+  color: var(--fg-1);
 }
-.edc-rail__navitem--active {
+.edc-rail__navitem--active,
+.edc-rail__navitem--active:hover {
   background: var(--color-primary-subtle);
   color: var(--color-primary-text);
   font-weight: var(--weight-semibold);
@@ -1229,25 +1233,29 @@ html[data-theme="light"] .edc-theme-icon--moon {
   overflow-y: auto;
   padding: var(--space-2);
 }
-.edc-rail__list-heading {
-  padding: 4px 8px;
+.edc-rail__new {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
   margin-bottom: 2px;
-  font-size: var(--text-xs);
-  color: var(--fg-3);
+  padding: 8px 10px;
+  font: inherit;
+  font-size: var(--text-sm);
   font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-}
-.edc-rail__list-add {
+  color: var(--fg-1);
+  text-align: left;
   background: none;
   border: none;
+  border-radius: var(--radius-md);
   cursor: pointer;
+}
+.edc-rail__new:hover {
+  background: var(--bg-overlay);
+}
+.edc-rail__new svg {
   color: var(--color-primary-text);
-  display: flex;
-  padding: 2px;
+  flex-shrink: 0;
 }
 .edc-rail__list-empty {
   padding: var(--space-3) var(--space-2);
@@ -1278,7 +1286,8 @@ html[data-theme="light"] .edc-theme-icon--moon {
 }
 .edc-rail__search-input {
   width: 100%;
-  padding: 8px 10px 8px 32px;
+  padding: 8px 58px 8px 32px; /* à droite : le rappel du raccourci */
+  text-overflow: ellipsis;
   font: inherit;
   font-size: var(--text-sm);
   color: var(--fg-1);
@@ -1588,14 +1597,6 @@ html[data-theme="light"] .edc-theme-icon--moon {
   align-items: center;
   gap: var(--space-2);
 }
-.edc-chat-header__status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--status-ai);
-  display: inline-block;
-  flex-shrink: 0;
-}
 .edc-chat-header__ticket-link {
   background: none;
   border: none;
@@ -1607,11 +1608,6 @@ html[data-theme="light"] .edc-theme-icon--moon {
   align-items: center;
   gap: 3px;
   text-decoration: none;
-}
-.edc-chat-header__status {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 /* Conteneur des actions : simple boîte alignée à droite sur grand écran, où le
    bouton « ⋯ » reste inerte ; c'est le responsive (§Responsive) qui en fait un
@@ -1639,7 +1635,7 @@ html[data-theme="light"] .edc-theme-icon--moon {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 /* Bouton flottant « Nouveaux messages » : collé (sticky) au bas de la zone
    scrollable, visible seulement quand l'utilisateur a remonté l'historique
@@ -1671,8 +1667,7 @@ html[data-theme="light"] .edc-theme-icon--moon {
   display: flex;
 }
 .edc-chat__composer-wrap {
-  padding: 12px 24px 16px;
-  border-top: 1px solid var(--border-subtle);
+  padding: 4px 24px 10px;
   flex-shrink: 0;
 }
 .edc-chat__composer-inner {
@@ -1680,20 +1675,55 @@ html[data-theme="light"] .edc-theme-icon--moon {
   max-width: var(--chat-max-width);
   margin: 0 auto;
 }
+/* La saisie occupe toute la largeur, ses commandes tiennent sur une ligne en
+   dessous : un message long garde ainsi la largeur de lecture du fil. */
 .edc-chat__composer {
   display: flex;
-  align-items: flex-end;
-  background: var(--bg-raised);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-xs);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  padding: 4px 8px 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--transition-fast);
+}
+.edc-chat__composer:focus-within,
+.edc-chat--drop .edc-chat__composer {
+  border-color: var(--color-primary);
+}
+.edc-chat--drop .edc-chat__composer {
+  box-shadow: var(--glow-primary);
+}
+.edc-chat__disclaimer {
+  margin: 8px 0 0;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--fg-3);
+}
+.edc-chat__composer-hint {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Ni glisser-déposer ni capture à coller sur un écran tactile. L'espace reste
+   occupé : il pousse le bouton d'envoi à droite. */
+@media (hover: none) {
+  .edc-chat__composer-hint {
+    visibility: hidden;
+  }
 }
 .edc-chat__composer-input {
-  flex: 1;
+  flex: 1 0 100%;
   background: transparent;
   border: none;
   outline: none;
-  padding: 11px 14px;
+  padding: 10px 8px 6px;
   font-size: var(--text-base);
   font-family: var(--font-sans);
   color: var(--fg-1);
@@ -1702,11 +1732,18 @@ html[data-theme="light"] .edc-theme-icon--moon {
   max-height: 150px;
   overflow-y: auto;
 }
+.edc-chat__composer-input:focus-visible {
+  box-shadow: none; /* le contour du composer signale déjà le focus */
+}
+.edc-chat__composer-input::placeholder {
+  color: var(--fg-3);
+  opacity: 1;
+}
 .edc-chat__composer-send {
-  margin: 7px;
-  width: 33px;
-  height: 33px;
-  border-radius: var(--radius-md);
+  margin-left: auto;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-lg);
   background: var(--color-primary);
   color: var(--fg-on-primary);
   border: none;
@@ -1737,10 +1774,10 @@ html[data-theme="light"] .edc-theme-icon--moon {
    toute la durée du flux (cf. page.Chat). */
 .edc-chat__composer-stop {
   display: none;
-  margin: 7px;
-  width: 33px;
-  height: 33px;
-  border-radius: var(--radius-md);
+  margin-left: auto;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
   color: var(--fg-1);
   border: 1px solid var(--border-default);
@@ -1765,12 +1802,11 @@ html[data-theme="light"] .edc-theme-icon--moon {
    <button> : c'est ce qui ouvre nativement le sélecteur de l'input associé,
    sans JavaScript. */
 .edc-chat__composer-attach {
-  margin: 7px 0 7px 7px;
-  width: 33px;
-  height: 33px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-md);
   background: transparent;
-  color: var(--fg-3);
+  color: var(--fg-2);
   border: 1px solid transparent;
   cursor: pointer;
   display: flex;
@@ -1793,17 +1829,13 @@ html[data-theme="light"] .edc-theme-icon--moon {
   opacity: 0;
   pointer-events: none;
 }
-/* Fichiers sélectionnés, au-dessus de la zone de saisie. Le composer est en
-   ligne : cette bande occupe toute la largeur et repousse le reste dessous. */
-.edc-chat__composer {
-  flex-wrap: wrap;
-}
+/* Fichiers sélectionnés, au-dessus de la zone de saisie. */
 .edc-composer-files {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   width: 100%;
-  padding: 8px 8px 0;
+  padding: 6px 4px 0;
 }
 .edc-composer-files__item {
   display: inline-flex;
@@ -1850,6 +1882,7 @@ html[data-theme="light"] .edc-theme-icon--moon {
 .edc-attachments {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
   gap: 6px;
   margin-top: 6px;
 }
@@ -3006,9 +3039,9 @@ html[data-theme="light"] .edc-theme-icon--moon {
   .edc-chat-header__title {
     font-size: var(--text-sm);
   }
-  /* « Agent actif » disparaît : le sous-titre ne subsiste que pour le lien
-     ticket, et ne prend aucune hauteur en son absence. */
-  .edc-chat-header__status {
+  /* La date disparaît : le sous-titre ne subsiste que pour le lien ticket, et
+     ne prend aucune hauteur en son absence. */
+  .edc-chat-header__when {
     display: none;
   }
   .edc-chat-header__sub {
@@ -3059,7 +3092,7 @@ html[data-theme="light"] .edc-theme-icon--moon {
     padding: 14px 12px;
   }
   .edc-chat__composer-wrap {
-    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    padding: 4px 12px calc(8px + env(safe-area-inset-bottom));
   }
   /* 16 px minimum : en deçà, iOS zoome automatiquement à la prise de focus et
      l'utilisateur se retrouve avec une mise en page décalée. */
@@ -3069,12 +3102,8 @@ html[data-theme="light"] .edc-theme-icon--moon {
   .edc-share__input {
     font-size: 16px;
   }
-  .edc-message__col {
+  .edc-message--user .edc-message__col {
     max-width: 90%;
-  }
-  .edc-message__avatar {
-    width: 26px;
-    height: 26px;
   }
 
   /* Tickets */
@@ -3180,20 +3209,12 @@ html[data-theme="light"] .edc-theme-icon--moon {
   }
 }
 
-/* Écrans très étroits : la conversation gagne à occuper toute la largeur. */
-@media (max-width: 420px) {
-  .edc-message__col {
-    max-width: 100%;
-  }
-}
-
 /* Pointeur non survolant (tactile) : rien ne doit dépendre du survol, et les
    cibles doivent rester atteignables au doigt. */
 @media (hover: none) {
-  .edc-message__actions {
+  .edc-message--user .edc-message__actions {
     opacity: 1;
   }
-  .edc-rail__list-add,
   .edc-rail__logout,
   .edc-rail__theme-toggle,
   .edc-session-item__delete,

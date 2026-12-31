@@ -18,8 +18,8 @@ type PublicConversationProps struct {
 
 // PublicConversation rend l'instantané figé d'une conversation via le même
 // composant que le chat privé (rendu Markdown identique), mais dans la coquille
-// publique dépouillée. Les auteurs sont anonymisés en amont (« Utilisateur » /
-// « Agent »), aucun horodatage ni raisonnement interne n'est transmis.
+// publique dépouillée. Ni auteur, ni horodatage, ni raisonnement interne n'est
+// transmis.
 templ PublicConversation(props PublicConversationProps) {
 	@layout.PublicShell(i18n.T(ctx, "public.subtitle")) {
 		<div class="edc-public__conversation">
