@@ -121,13 +121,32 @@ func TestStylesheetIsSelfContained(t *testing.T) {
 	}
 }
 
+// colorNames sont les couleurs nommées du CSS.
+var colorNames = strings.Fields(`aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet
+	brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan
+	darkblue darkcyan darkgoldenrod darkgr[ae]y darkgreen darkkhaki darkmagenta darkolivegreen
+	darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategr[ae]y
+	darkturquoise darkviolet deeppink deepskyblue dimgr[ae]y dodgerblue firebrick floralwhite
+	forestgreen fuchsia gainsboro ghostwhite gold goldenrod gr[ae]y green greenyellow honeydew
+	hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue
+	lightcoral lightcyan lightgoldenrodyellow lightgr[ae]y lightgreen lightpink lightsalmon
+	lightseagreen lightskyblue lightslategr[ae]y lightsteelblue lightyellow lime limegreen linen
+	magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen
+	mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream
+	mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid
+	palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum
+	powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen
+	seashell sienna silver skyblue slateblue slategr[ae]y snow springgreen steelblue tan teal
+	thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen`)
+
 // Une couleur écrite en dur dans un composant échapperait aux thèmes.
 func TestComponentsUseColorTokens(t *testing.T) {
-	hardcoded := regexp.MustCompile(`(?i)#[0-9a-f]{3,8}[\s;,)]|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|` +
-		`[:\s,(](?:white|black|gr[ae]y|silver|red|green|blue|navy|teal|cyan|yellow|orange|purple|pink|brown)\s*[;,)!]`)
+	hardcoded := regexp.MustCompile(`(?i)#[0-9a-f]{3,8}\s*[\s;,)}!]|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(|` +
+		`[:\s,(](?:` + strings.Join(colorNames, "|") + `)\s*[;,)}!]`)
 	for sample, want := range map[string]bool{
-		"a{color: White;}": true, "a{background:#fff}b{color:#ABC;}": true, "a{color:oklch(50% 0 0)}": true,
-		"a{border:1px solid black;}": true, "a{white-space:nowrap;color:var(--fg-1);background:transparent}": false,
+		"a{color: White;}": true, "a{color:#fff}": true, "a{color:#ABC!important;}": true, "a{color:oklch(50% 0 0)}": true,
+		"a{border:1px solid black;}": true, "a{color:color-mix(in srgb, var(--a), var(--b))}": true, "a{fill:rebeccapurple}": true,
+		"a{white-space:nowrap;color:var(--fg-1);background:transparent}": false, "#edc-content{color:inherit}": false,
 	} {
 		if got := hardcoded.MatchString(sample); got != want {
 			t.Errorf("motif sur %q : %v", sample, got)

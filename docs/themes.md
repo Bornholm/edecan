@@ -20,7 +20,7 @@ Il est lu au démarrage. Le modifier demande donc de redémarrer edecán.
 
 Seuls les fichiers `.css`, `.woff2`, `.woff`, `.ttf`, `.otf`, `.svg`, `.png`, `.webp`, `.jpg` et `.jpeg` sont servis, et ils sont publics : la page de connexion en a besoin. Les fichiers cachés sont ignorés. Tous sont chargés en mémoire au démarrage : n'y laissez que ce que le thème emploie.
 
-Dans `theme.css`, les `url()` sont relatives à la feuille qui les contient, et ne peuvent viser que des fichiers du thème. `@import './autre.css';` est admis sur un seul niveau. Un fichier introuvable ou un `@import` distant empêche edecán de démarrer, avec un message qui le nomme.
+Dans `theme.css`, les `url()` sont relatives à la feuille qui les contient, et ne peuvent viser que des fichiers du thème. `@import './autre.css';` est admis en tête de `theme.css`, sans condition (`print`, `layer`…) et sur un seul niveau. Un fichier introuvable ou un `@import` distant empêche edecán de démarrer, avec un message qui le nomme.
 
 ## Exemple
 
