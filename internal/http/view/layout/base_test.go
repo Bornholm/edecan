@@ -3,6 +3,9 @@ package layout
 import (
 	"bytes"
 	"context"
+	"io/fs"
+	"os"
+	"path"
 	"regexp"
 	"testing"
 
@@ -24,5 +27,23 @@ func TestBaseReferencesVersionedAssets(t *testing.T) {
 		if !regexp.MustCompile(`\?v=[0-9a-f]+$`).MatchString(ref[1]) {
 			t.Errorf("asset non versionné : %s", ref[1])
 		}
+	}
+}
+
+// Le test précédent ne rend que Base : celui-ci couvre les autres gabarits.
+func TestTemplatesUseStaticURL(t *testing.T) {
+	views := os.DirFS("..")
+	err := fs.WalkDir(views, ".", func(name string, _ fs.DirEntry, err error) error {
+		if err != nil || path.Ext(name) != ".templ" {
+			return err
+		}
+		src, err := fs.ReadFile(views, name)
+		if bytes.Contains(src, []byte(`"/static/`)) {
+			t.Errorf("%s : asset référencé sans static.URL", name)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

@@ -128,12 +128,16 @@ var importRule = regexp.MustCompile(`(?m)^@import\s+'\./([^']+)';[ \t]*\n?`)
 // feuilles visées. Une seule profondeur est admise : un `@import` dans une
 // feuille importée se retrouverait au milieu du résultat, où le navigateur
 // l'ignorerait en silence.
+//
+// Les feuilles assemblées ne sont plus servies seules : leurs `url()` relatives
+// n'y sont pas versionnées, et rien ne doit s'y référer.
 func bundle(name string, loaded map[string]*asset) ([]byte, error) {
 	entry, err := versionURLs(name, loaded)
 	if err != nil {
 		return nil, err
 	}
 	var failure error
+	var imported []string
 	out := importRule.ReplaceAllFunc(entry, func(rule []byte) []byte {
 		target := path.Join(path.Dir(name), string(importRule.FindSubmatch(rule)[1]))
 		content, err := versionURLs(target, loaded)
@@ -141,6 +145,7 @@ func bundle(name string, loaded map[string]*asset) ([]byte, error) {
 			failure = err
 			return nil
 		}
+		imported = append(imported, target)
 		return append(content, '\n')
 	})
 	if failure != nil {
@@ -149,17 +154,22 @@ func bundle(name string, loaded map[string]*asset) ([]byte, error) {
 	if bytes.Contains(out, []byte("@import")) {
 		return nil, fmt.Errorf("%s: @import non résolu après assemblage", name)
 	}
+	for _, target := range imported {
+		delete(loaded, target)
+	}
 	return out, nil
 }
 
 var (
-	cssURL = regexp.MustCompile(`url\(\s*['"]?([^'")\s]+)['"]?\s*\)`)
+	cssComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	cssURL     = regexp.MustCompile(`url\(\s*['"]?([^'")\s]+)['"]?\s*\)`)
 	// externalURL reconnaît ce qui ne désigne pas un fichier embarqué : adresse
 	// absolue, `data:`, référence interne à un SVG.
 	externalURL = regexp.MustCompile(`^(/|#|[a-zA-Z][a-zA-Z0-9+.-]*:)`)
 )
 
-// versionURLs retourne la feuille name, ses `url()` relatives remplacées par
+// versionURLs retourne la feuille name sans ses commentaires — une `url()` citée
+// dans l'un d'eux n'a pas à exister —, ses `url()` relatives remplacées par
 // l'adresse publique et versionnée du fichier visé. Elles sont relatives à cette
 // feuille, dont le contenu va être déplacé dans une autre ; et sans version,
 // chaque page revaliderait le fichier auprès du serveur.
@@ -169,18 +179,23 @@ func versionURLs(name string, loaded map[string]*asset) ([]byte, error) {
 		return nil, fmt.Errorf("feuille de styles %s introuvable", name)
 	}
 	var failure error
-	out := cssURL.ReplaceAllFunc(sheet.raw, func(match []byte) []byte {
+	out := cssURL.ReplaceAllFunc(cssComment.ReplaceAll(sheet.raw, nil), func(match []byte) []byte {
 		ref := string(cssURL.FindSubmatch(match)[1])
 		if externalURL.MatchString(ref) {
 			return match
 		}
-		target := path.Join(path.Dir(name), ref)
+		// Un fragment désigne une partie du fichier : symbole d'un SVG.
+		file, fragment, _ := strings.Cut(ref, "#")
+		if fragment != "" {
+			fragment = "#" + fragment
+		}
+		target := path.Join(path.Dir(name), file)
 		a, ok := loaded[target]
 		if !ok {
 			failure = fmt.Errorf("%s: fichier %s introuvable", name, target)
 			return match
 		}
-		return []byte("url('" + a.url(target) + "')")
+		return []byte("url('" + a.url(target) + fragment + "')")
 	})
 	return out, failure
 }

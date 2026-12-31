@@ -131,7 +131,7 @@ func TestLoadRejectsBrokenStylesheet(t *testing.T) {
 // Une URL est relative à la feuille qui la porte, pas à celle qui l'importe.
 func TestLoadVersionsURLs(t *testing.T) {
 	loaded, err := load(fstest.MapFS{
-		"css/styles.css":   {Data: []byte("@import './tokens/a.css';\nb{mask:url(\"../img/x.svg\")}")},
+		"css/styles.css":   {Data: []byte("@import './tokens/a.css';\n/* url(absent.png) */b{mask:url(\"../img/x.svg#g\")}")},
 		"css/tokens/a.css": {Data: []byte("a{src:url( ../../img/x.svg )}i{src:url(data:image/png;base64,AA==)}u{fill:url(#g)}")},
 		"img/x.svg":        {Data: []byte("<svg/>")},
 	})
@@ -139,9 +139,12 @@ func TestLoadVersionsURLs(t *testing.T) {
 		t.Fatal(err)
 	}
 	image := "url('" + loaded["img/x.svg"].url("img/x.svg") + "')"
-	want := "a{src:" + image + "}i{src:url(data:image/png;base64,AA==)}u{fill:url(#g)}\nb{mask:" + image + "}"
+	want := "a{src:" + image + "}i{src:url(data:image/png;base64,AA==)}u{fill:url(#g)}\nb{mask:" + strings.Replace(image, "')", "#g')", 1) + "}"
 	if got := string(loaded[stylesheet].raw); got != want {
 		t.Errorf("feuille = %s\nattendu %s", got, want)
+	}
+	if _, ok := loaded["css/tokens/a.css"]; ok {
+		t.Error("une feuille assemblée reste servie seule")
 	}
 }
 
