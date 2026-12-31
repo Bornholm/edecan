@@ -139,7 +139,8 @@ func contentType(name string) string {
 var (
 	// importRule reconnaît un `@import` placé en tête de feuille, dans toutes les
 	// écritures du CSS, hors conditions (`layer`, `media`…).
-	importRule = regexp.MustCompile(`(?i)^\s*@import\s*(?:url\(\s*)?['"]?([^'")\s;]+)['"]?\s*\)?\s*;`)
+	importRule  = regexp.MustCompile(`(?i)^\s*@import\s*(?:url\(\s*)?['"]?([^'")\s;]+)['"]?\s*\)?\s*;`)
+	charsetRule = regexp.MustCompile(`(?i)^@charset\s+"utf-8"\s*;`)
 	// strayImport reconnaît tous les autres, une fois les chaînes effacées.
 	strayImport = regexp.MustCompile(`(?i)(?:^|[;{}])\s*(@import[^;]*)`)
 	cssString   = regexp.MustCompile(`(?s)"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'`)
@@ -193,13 +194,15 @@ func bundle(name string, loaded map[string]*asset) error {
 }
 
 // stylesheetSource retourne la feuille name sans ses commentaires : ce qui y est
-// cité n'a ni à exister, ni à être assemblé.
+// cité n'a ni à exister, ni à être assemblé. Son `@charset` disparaît aussi : il
+// n'a de sens qu'au tout début, et l'encodage est annoncé par la réponse.
 func stylesheetSource(name string, loaded map[string]*asset) ([]byte, error) {
 	sheet, ok := loaded[name]
 	if !ok {
 		return nil, fmt.Errorf("feuille de styles %s introuvable", name)
 	}
-	return cssComment.ReplaceAll(bytes.TrimPrefix(sheet.raw, []byte("\ufeff")), nil), nil
+	source := bytes.TrimPrefix(sheet.raw, []byte("\ufeff"))
+	return cssComment.ReplaceAll(charsetRule.ReplaceAll(source, nil), nil), nil
 }
 
 var (
@@ -218,7 +221,7 @@ func versionURLs(name string, source []byte, loaded map[string]*asset) ([]byte, 
 	// Effacées à longueur égale, pour citer la règle fautive telle qu'écrite.
 	unquoted := cssString.ReplaceAllFunc(source, func(s []byte) []byte { return bytes.Repeat([]byte{'_'}, len(s)) })
 	if stray := strayImport.FindSubmatchIndex(unquoted); stray != nil {
-		return nil, fmt.Errorf("%s: %.100s n'est pas pris en charge (attendu : @import './autre.css'; en tête de la feuille principale)", name, bytes.TrimSpace(source[stray[2]:stray[3]]))
+		return nil, fmt.Errorf("%s: %.100s n'est pas pris en charge (attendu : @import './autre.css'; sans condition, avant toute autre règle de la feuille principale)", name, bytes.TrimSpace(source[stray[2]:stray[3]]))
 	}
 	var failure error
 	out := cssURL.ReplaceAllFunc(source, func(match []byte) []byte {

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -141,15 +142,26 @@ var colorNames = strings.Fields(`aliceblue antiquewhite aqua aquamarine azure be
 
 // Une couleur écrite en dur dans un composant échapperait aux thèmes.
 func TestComponentsUseColorTokens(t *testing.T) {
-	hardcoded := regexp.MustCompile(`(?i)#[0-9a-f]{3,8}\s*[\s;,)}!]|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(|` +
-		`[:\s,(](?:` + strings.Join(colorNames, "|") + `)\s*[;,)}!]`)
+	value := regexp.MustCompile(`(?i)[:\s,(](?:#[0-9a-f]{3,8}\b|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(|(?:` +
+		strings.Join(colorNames, "|") + `)\s*(?:[;,)!]|$))`)
+	// Les déclarations seulement : un sélecteur peut ressembler à une couleur.
+	block := regexp.MustCompile(`\{([^{}]*)\}`)
+	hardcoded := func(css string) string {
+		for _, declarations := range block.FindAllStringSubmatch(css, -1) {
+			if found := value.FindString(declarations[1]); found != "" {
+				return found
+			}
+		}
+		return ""
+	}
 	for sample, want := range map[string]bool{
 		"a{color: White;}": true, "a{color:#fff}": true, "a{color:#ABC!important;}": true, "a{color:oklch(50% 0 0)}": true,
 		"a{border:1px solid black;}": true, "a{color:color-mix(in srgb, var(--a), var(--b))}": true, "a{fill:rebeccapurple}": true,
 		"a{white-space:nowrap;color:var(--fg-1);background:transparent}": false, "#edc-content{color:inherit}": false,
+		"#edc a{color:inherit}": false, "p #abc, #def {color:inherit}": false, "a{border-color:#fff #000}": true, "a{background:#abc url(x.png) no-repeat}": true,
 	} {
-		if got := hardcoded.MatchString(sample); got != want {
-			t.Errorf("motif sur %q : %v", sample, got)
+		if got := hardcoded(sample); (got != "") != want {
+			t.Errorf("motif sur %q : %q", sample, got)
 		}
 	}
 	// Les jetons, seuls à définir des couleurs, sont dans css/tokens.
@@ -162,7 +174,7 @@ func TestComponentsUseColorTokens(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, color := range hardcoded.FindAllString(string(cssComment.ReplaceAll(raw, nil)), -1) {
+		if color := hardcoded(string(cssComment.ReplaceAll(raw, nil))); color != "" {
 			t.Errorf("couleur en dur dans %s : %s", sheet, color)
 		}
 	}
@@ -232,7 +244,7 @@ func TestLoadVersionsURLs(t *testing.T) {
 func TestLoadImportSpellings(t *testing.T) {
 	for _, rule := range []string{
 		`@import './a.css';`, `@import "./a.css";`, `@import 'a.css';`, `  @IMPORT  "a.css" ;`, `@import url(a.css);`, `@import url( "./a.css" );`,
-		"\ufeff@import './a.css';", "/* @import './absent.css'; */\r\n@import './a.css';\r\n",
+		"\ufeff@import './a.css';", `@charset "UTF-8"; @import './a.css';`, "/* @import './absent.css'; */\r\n@import './a.css';\r\n",
 	} {
 		loaded, err := load(fstest.MapFS{
 			"css/styles.css": {Data: []byte(rule + `b{content:"x\";@import y"}i{content:'{@import'}`)},
