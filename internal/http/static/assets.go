@@ -64,12 +64,7 @@ func load(fsys fs.FS) (map[string]*asset, error) {
 		return nil, fmt.Errorf("lecture: %w", err)
 	}
 
-	css, err := bundle(stylesheet, loaded)
-	if err != nil {
-		return nil, err
-	}
-	loaded[stylesheet], err = newAsset(stylesheet, css)
-	if err != nil {
+	if err := bundle(stylesheet, loaded); err != nil {
 		return nil, err
 	}
 	return loaded, nil
@@ -122,42 +117,69 @@ func contentType(name string) string {
 	return "application/octet-stream"
 }
 
-var importRule = regexp.MustCompile(`(?m)^@import\s+'\./([^']+)';[ \t]*\n?`)
+var (
+	// importRule reconnaît un `@import` placé en tête de feuille, dans toutes les
+	// écritures du CSS, hors conditions (`layer`, `media`…).
+	importRule = regexp.MustCompile(`(?i)^\s*@import\s*(?:url\(\s*)?['"]?([^'")\s;]+)['"]?\s*\)?\s*;`)
+	// strayImport reconnaît tous les autres, mais pas le mot dans une chaîne.
+	strayImport = regexp.MustCompile(`(?i)(?:^|[;{}])\s*(@import[^;]*)`)
+)
 
-// bundle remplace les `@import './…'` de la feuille name par le contenu des
-// feuilles visées. Une seule profondeur est admise : un `@import` dans une
-// feuille importée se retrouverait au milieu du résultat, où le navigateur
-// l'ignorerait en silence.
+// bundle remplace dans loaded la feuille name par sa version assemblée : ses
+// `@import` cèdent la place au contenu des feuilles visées. Une seule profondeur
+// est admise : un `@import` dans une feuille importée se retrouverait au milieu
+// du résultat, où le navigateur l'ignorerait en silence.
 //
 // Les feuilles assemblées ne sont plus servies seules : leurs `url()` relatives
 // n'y sont pas versionnées, et rien ne doit s'y référer.
-func bundle(name string, loaded map[string]*asset) ([]byte, error) {
-	entry, err := versionURLs(name, loaded)
+func bundle(name string, loaded map[string]*asset) error {
+	rest, err := stylesheetSource(name, loaded)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var failure error
+	var out []byte
 	var imported []string
-	out := importRule.ReplaceAllFunc(entry, func(rule []byte) []byte {
-		target := path.Join(path.Dir(name), string(importRule.FindSubmatch(rule)[1]))
-		content, err := versionURLs(target, loaded)
+	for {
+		rule := importRule.FindSubmatch(rest)
+		if rule == nil {
+			break
+		}
+		rest = rest[len(rule[0]):]
+		ref := string(rule[1])
+		if externalURL.MatchString(ref) {
+			return fmt.Errorf("%s: %s désigne une feuille extérieure", name, bytes.TrimSpace(rule[0]))
+		}
+		target := path.Join(path.Dir(name), ref)
+		source, err := stylesheetSource(target, loaded)
 		if err != nil {
-			failure = err
-			return nil
+			return err
+		}
+		content, err := versionURLs(target, source, loaded)
+		if err != nil {
+			return err
 		}
 		imported = append(imported, target)
-		return append(content, '\n')
-	})
-	if failure != nil {
-		return nil, failure
+		out = append(append(out, content...), '\n')
 	}
-	if bytes.Contains(out, []byte("@import")) {
-		return nil, fmt.Errorf("%s: @import non résolu après assemblage", name)
+	body, err := versionURLs(name, bytes.TrimLeft(rest, "\r\n"), loaded)
+	if err != nil {
+		return err
 	}
 	for _, target := range imported {
 		delete(loaded, target)
 	}
-	return out, nil
+	loaded[name], err = newAsset(name, append(out, body...))
+	return err
+}
+
+// stylesheetSource retourne la feuille name sans ses commentaires : ce qui y est
+// cité n'a ni à exister, ni à être assemblé.
+func stylesheetSource(name string, loaded map[string]*asset) ([]byte, error) {
+	sheet, ok := loaded[name]
+	if !ok {
+		return nil, fmt.Errorf("feuille de styles %s introuvable", name)
+	}
+	return cssComment.ReplaceAll(bytes.TrimPrefix(sheet.raw, []byte("\ufeff")), nil), nil
 }
 
 var (
@@ -168,18 +190,16 @@ var (
 	externalURL = regexp.MustCompile(`^(/|#|[a-zA-Z][a-zA-Z0-9+.-]*:)`)
 )
 
-// versionURLs retourne la feuille name sans ses commentaires — une `url()` citée
-// dans l'un d'eux n'a pas à exister —, ses `url()` relatives remplacées par
-// l'adresse publique et versionnée du fichier visé. Elles sont relatives à cette
-// feuille, dont le contenu va être déplacé dans une autre ; et sans version,
-// chaque page revaliderait le fichier auprès du serveur.
-func versionURLs(name string, loaded map[string]*asset) ([]byte, error) {
-	sheet, ok := loaded[name]
-	if !ok {
-		return nil, fmt.Errorf("feuille de styles %s introuvable", name)
+// versionURLs retourne source, extrait de la feuille name, ses `url()` relatives
+// remplacées par l'adresse publique et versionnée du fichier visé. Elles sont
+// relatives à cette feuille, dont le contenu va être déplacé dans une autre ; et
+// sans version, chaque page revaliderait le fichier auprès du serveur.
+func versionURLs(name string, source []byte, loaded map[string]*asset) ([]byte, error) {
+	if stray := strayImport.FindSubmatch(source); stray != nil {
+		return nil, fmt.Errorf("%s: %.100s n'est pas pris en charge (attendu : @import './autre.css'; en tête de la feuille principale)", name, bytes.TrimSpace(stray[1]))
 	}
 	var failure error
-	out := cssURL.ReplaceAllFunc(cssComment.ReplaceAll(sheet.raw, nil), func(match []byte) []byte {
+	out := cssURL.ReplaceAllFunc(source, func(match []byte) []byte {
 		ref := string(cssURL.FindSubmatch(match)[1])
 		if externalURL.MatchString(ref) {
 			return match

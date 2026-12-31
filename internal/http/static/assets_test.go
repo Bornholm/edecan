@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -94,19 +93,22 @@ func TestHandlerNotFound(t *testing.T) {
 // chacun), ni ressource tierce, et des polices versionnées.
 func TestStylesheetIsSelfContained(t *testing.T) {
 	css := string(assets[stylesheet].raw)
-	if strings.Contains(css, "@import") {
-		t.Error("la feuille de styles contient un @import")
-	}
-	// Une liste de ce qui est admis : aucune graphie d'une adresse tierce n'y
-	// échappe.
-	local := regexp.MustCompile(`^(/static/[^/].*\?v=|#|data:)`)
+	// Une url() désigne un fichier servi, dans sa version actuelle, un fragment
+	// ou une donnée.
 	for _, ref := range cssURL.FindAllStringSubmatch(css, -1) {
-		if !local.MatchString(ref[1]) {
-			t.Errorf("adresse tierce ou non versionnée : %s", ref[0])
+		address, _, _ := strings.Cut(ref[1], "#")
+		name, _, _ := strings.Cut(strings.TrimPrefix(address, Prefix), "?")
+		served := assets[name] != nil && assets[name].url(name) == address
+		if !served && address != "" && !strings.HasPrefix(address, "data:") {
+			t.Errorf("adresse tierce, absente ou non versionnée : %s", ref[0])
 		}
 	}
-	if n, found := strings.Count(strings.ToLower(css), "url("), len(cssURL.FindAllString(css, -1)); n != found {
-		t.Errorf("%d url() dans la feuille, %d comprises", n, found)
+	// Hors de celles-ci, rien ne doit pouvoir déclencher un téléchargement.
+	rest := strings.ToLower(cssURL.ReplaceAllString(css, ""))
+	for _, forbidden := range []string{"url(", "@import", "//", "image-set(", "image("} {
+		if strings.Contains(rest, forbidden) {
+			t.Errorf("la feuille de styles contient %q", forbidden)
+		}
 	}
 	for _, expected := range []string{"--color-primary:", ".edc-rail", "@font-face"} {
 		if !strings.Contains(css, expected) {
@@ -126,9 +128,12 @@ func TestLoadRejectsBrokenStylesheet(t *testing.T) {
 			"css/a.css":      {Data: []byte("@import './b.css';\n")},
 			"css/b.css":      {Data: []byte("a{}")},
 		},
-		"police absente": {"css/styles.css": {Data: []byte("a{src:url('../fonts/x.woff2')}")}},
-		"majuscules":     {"css/styles.css": {Data: []byte("a{background:URL(x.svg)}")}},
-		"image absente":  {"css/styles.css": {Data: []byte("a{background:url(x.svg)}")}},
+		"police absente":        {"css/styles.css": {Data: []byte("a{src:url('../fonts/x.woff2')}")}},
+		"majuscules":            {"css/styles.css": {Data: []byte("a{background:URL(x.svg)}")}},
+		"import tardif":         {"css/styles.css": {Data: []byte("a{}\n@import './a.css';")}, "css/a.css": {Data: []byte("a{}")}},
+		"import sous condition": {"css/styles.css": {Data: []byte("@import './a.css' print;")}, "css/a.css": {Data: []byte("a{}")}},
+		"import distant":        {"css/styles.css": {Data: []byte("@import url(https://example.test/a.css);")}},
+		"image absente":         {"css/styles.css": {Data: []byte("a{background:url(x.svg)}")}},
 		// Un dossier n'est pas un fichier servi. Les feuilles embarquées étant
 		// chargées à l'initialisation du paquet, ces tests-ci échoueraient avant
 		// qu'un tel binaire soit livré.
@@ -161,6 +166,30 @@ func TestLoadVersionsURLs(t *testing.T) {
 	}
 	if _, ok := loaded["css/tokens/a.css"]; ok {
 		t.Error("une feuille assemblée reste servie seule")
+	}
+}
+
+func TestLoadImportSpellings(t *testing.T) {
+	for _, rule := range []string{
+		`@import './a.css';`, `@import "./a.css";`, `@import 'a.css';`, `  @IMPORT  "a.css" ;`, `@import url(a.css);`, `@import url( "./a.css" );`,
+		"\ufeff@import './a.css';", "/* @import './absent.css'; */\r\n@import './a.css';\r\n",
+	} {
+		loaded, err := load(fstest.MapFS{
+			"css/styles.css": {Data: []byte(rule + `b{content:"@import"}`)},
+			"css/a.css":      {Data: []byte("/* sans @import */a{}")},
+		})
+		if err != nil {
+			t.Errorf("%q : %v", rule, err)
+			continue
+		}
+		if got := string(loaded[stylesheet].raw); got != "a{}\nb{content:\"@import\"}" {
+			t.Errorf("%q : feuille = %q", rule, got)
+		}
+	}
+
+	_, err := load(fstest.MapFS{"css/styles.css": {Data: []byte("a{}\n@import \"./tard.css\";")}})
+	if err == nil || !strings.Contains(err.Error(), `@import "./tard.css"`) || !strings.Contains(err.Error(), "css/styles.css") {
+		t.Errorf("l'erreur ne nomme pas la règle fautive : %v", err)
 	}
 }
 
