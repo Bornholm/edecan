@@ -252,7 +252,9 @@ func boosted(w http.ResponseWriter, r *http.Request) bool {
 	h := w.Header()
 	// La même adresse a deux représentations. Sans Vary, un retour en arrière
 	// pourrait afficher le fragment mis en cache à la place de la page.
-	h.Add("Vary", "HX-Boosted")
+	// Cookie : le contenu gardé un instant par le navigateur ne vaut que pour la
+	// connexion qui l'a obtenu.
+	h.Add("Vary", "HX-Boosted, Cookie")
 	if r.Header.Get("HX-Boosted") != "true" {
 		return false
 	}

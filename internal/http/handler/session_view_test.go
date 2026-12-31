@@ -25,8 +25,23 @@ func TestBoosted(t *testing.T) {
 			t.Errorf("%s : boosted = %v", tc.name, got)
 		}
 		h := w.Header()
-		if h.Get("Vary") != "HX-Boosted" || h.Get("Cache-Control") != tc.cache || (h.Get("X-Edc-Fragment") != "") != tc.want {
+		if h.Get("Vary") != "HX-Boosted, Cookie" || h.Get("Cache-Control") != tc.cache || (h.Get("X-Edc-Fragment") != "") != tc.want {
 			t.Errorf("%s : en-têtes = %v", tc.name, h)
+		}
+	}
+}
+
+func TestOpenSession(t *testing.T) {
+	for pageURL, want := range map[string]string{
+		"https://edecan.test/projects/p/chat/12":       "12",
+		"https://edecan.test/projects/p/chat/12?a=1#b": "12",
+		"https://edecan.test/projects/p/chat/12/":      "12",
+		"https://edecan.test/projects/p/chat":          "chat",
+		"":                                             ".",
+		":%zz":                                         "",
+	} {
+		if got := openSession(pageURL); got != want {
+			t.Errorf("openSession(%q) = %q, attendu %q", pageURL, got, want)
 		}
 	}
 }

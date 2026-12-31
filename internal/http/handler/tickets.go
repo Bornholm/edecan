@@ -131,7 +131,9 @@ func (h *Handlers) fetchTicketCards(ctx context.Context, slug string, project mo
 		})
 	}
 	pending.Wait()
-	return cards, nil
+	// Une page quittée interrompt ces lectures : les cartes sont alors
+	// incomplètes et ne doivent pas entrer dans le cache.
+	return cards, ctx.Err()
 }
 
 func (h *Handlers) fetchTicketCard(ctx context.Context, slug string, project model.Project, user *model.User, role model.Role, m *model.TicketMapping) component.TicketCardProps {
