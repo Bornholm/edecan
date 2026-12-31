@@ -90,23 +90,21 @@ func composerEncoding(canAttach bool) string {
 // l'action de démarrage d'une nouvelle session (cf. maquette : panneau
 // "Sessions" avec bouton "+").
 templ chatSidebar(props ChatProps) {
-	<div class="edc-rail__list-heading">
-		<span>{ i18n.T(ctx, "nav.sessions") }</span>
-		<form
-			method="post"
-			action={ templ.SafeURL("/projects/" + props.ProjectSlug + "/chat/sessions") }
-			hx-boost="true"
-			hx-target="#edc-content"
-			hx-swap="innerHTML show:none"
-		>
-			<button type="submit" class="edc-rail__list-add" aria-label={ i18n.T(ctx, "chat.new_session") }>
-				<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-					<path d="M12 5v14M5 12h14"></path>
-				</svg>
-			</button>
-		</form>
-	</div>
 	@sessionSearch(props.ProjectSlug)
+	<form
+		method="post"
+		action={ templ.SafeURL("/projects/" + props.ProjectSlug + "/chat/sessions") }
+		hx-boost="true"
+		hx-target="#edc-content"
+		hx-swap="innerHTML show:none"
+	>
+		<button type="submit" class="edc-rail__new">
+			<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="M12 5v14M5 12h14"></path>
+			</svg>
+			{ i18n.T(ctx, "chat.new_session") }
+		</button>
+	</form>
 	<div id="session-list" hx-target="#edc-content" hx-swap="innerHTML show:none" hx-sync="this:replace">
 		@SessionList(props.ProjectSlug, props.Sessions)
 	</div>
@@ -174,7 +172,7 @@ templ chatMain(props ChatProps) {
 			</button>
 		</div>
 	} else {
-		<div class="edc-chat">
+		<div class="edc-chat" data-edc-drop>
 			<div class="edc-chat-header">
 				<div class="edc-chat-header__inner">
 					<div class="edc-chat-header__main">
@@ -183,13 +181,12 @@ templ chatMain(props ChatProps) {
 							@autoTitle(props.ProjectSlug, props.CurrentSession.ID, len(props.Messages) > 0)
 						}
 						<div class="edc-chat-header__sub">
-							// Sur petit écran, l'indicateur « Agent actif » est masqué (CSS) :
-							// il coûte une ligne entière sans rien apprendre à l'utilisateur,
-							// alors que le lien vers le ticket, lui, reste affiché.
-							<span class="edc-chat-header__status">
-								<span class="edc-chat-header__status-dot"></span>
-								<span>{ i18n.T(ctx, "chat.agent_active") }</span>
-							</span>
+							// Sur petit écran, la date est masquée (CSS) : elle coûte une
+							// ligne entière, alors que le lien vers le ticket, lui, reste
+							// affiché.
+							if props.CurrentSession.WhenFull != "" {
+								<time class="edc-chat-header__when" datetime={ props.CurrentSession.WhenISO }>{ props.CurrentSession.WhenFull }</time>
+							}
 							if props.CurrentSession.TicketRef != "" {
 								<a class="edc-chat-header__ticket-link" href={ templ.SafeURL("/projects/" + props.ProjectSlug + "/tickets/" + props.CurrentSession.TicketRef) }>
 									{ i18n.T(ctx, "chat.ticket_link", "Ref", props.CurrentSession.TicketRef) }
@@ -266,6 +263,8 @@ templ chatMain(props ChatProps) {
 						hx-on::after-request="if (event.target === this) this.reset()"
 					>
 						if props.CanAttach {
+							// Ils viennent du sélecteur, d'un glisser-déposer n'importe où
+							// sur la conversation ou d'un collage dans la saisie.
 							// Fichiers sélectionnés mais pas encore envoyés : la liste est
 							// tenue par app.js (module attach), qui est aussi l'autorité sur
 							// le contenu de l'input — le retrait d'un fichier passe par un
@@ -280,34 +279,19 @@ templ chatMain(props ChatProps) {
 								multiple
 								data-edc-file-input
 							/>
+						}
+						@composerInput()
+						if props.CanAttach {
 							<label class="edc-chat__composer-attach" for="composer-files" title={ i18n.T(ctx, "chat.attach") } aria-label={ i18n.T(ctx, "chat.attach") }>
 								<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 									<path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"></path>
 								</svg>
 							</label>
+							<span class="edc-chat__composer-hint">{ i18n.T(ctx, "chat.attach_hint") }</span>
 						}
-						// Le placeholder court est celui du mobile ; app.js (module
-						// composer) lui substitue data-edc-placeholder-wide sur les
-						// pointeurs fins, où « Entrée pour envoyer » s'applique et où la
-						// place ne manque pas. L'envoi au clavier est lui aussi géré par
-						// app.js : sur un clavier virtuel, Entrée doit rester un retour à
-						// la ligne.
-						//
-						// « required » n'est posé que lorsque rien ne peut accompagner le
-						// texte : un envoi réduit à des fichiers est légitime, et app.js
-						// (module attach) lève puis repose l'attribut selon la sélection.
-						<textarea
-							id="composer-input"
-							name="content"
-							rows="1"
-							class="edc-chat__composer-input"
-							placeholder={ i18n.T(ctx, "chat.composer_placeholder") }
-							data-edc-placeholder-wide={ i18n.T(ctx, "chat.composer_placeholder_wide") }
-							required
-						></textarea>
 						<button type="submit" class="edc-chat__composer-send" aria-label={ i18n.T(ctx, "chat.send") }>
-							<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-								<path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path>
+							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<path d="M12 19V5M6 11l6-6 6 6"></path>
 							</svg>
 						</button>
 						// Bouton d'arrêt, substitué au bouton d'envoi pendant la
@@ -330,10 +314,33 @@ templ chatMain(props ChatProps) {
 							</svg>
 						</button>
 					</form>
+					<p class="edc-chat__disclaimer">{ i18n.T(ctx, "chat.disclaimer") }</p>
 				</div>
 			</div>
 		</div>
 	}
+}
+
+templ composerInput() {
+	// Le placeholder court est celui du mobile ; app.js (module
+	// composer) lui substitue data-edc-placeholder-wide sur les
+	// pointeurs fins, où « Entrée pour envoyer » s'applique et où la
+	// place ne manque pas. L'envoi au clavier est lui aussi géré par
+	// app.js : sur un clavier virtuel, Entrée doit rester un retour à
+	// la ligne.
+	//
+	// « required » n'est posé que lorsque rien ne peut accompagner le
+	// texte : un envoi réduit à des fichiers est légitime, et app.js
+	// (module attach) lève puis repose l'attribut selon la sélection.
+	<textarea
+		id="composer-input"
+		name="content"
+		rows="1"
+		class="edc-chat__composer-input"
+		placeholder={ i18n.T(ctx, "chat.composer_placeholder") }
+		data-edc-placeholder-wide={ i18n.T(ctx, "chat.composer_placeholder_wide") }
+		required
+	></textarea>
 }
 
 // AssistantStreamPlaceholder est ajouté à #messages juste après le message

@@ -9,21 +9,19 @@ import (
 // ticketsSidebar liste les tickets du projet dans le rail latéral, avec
 // l'action de création directe (cf. maquette : panneau "Mes tickets").
 templ ticketsSidebar(projectSlug string, cards []component.TicketCardProps) {
-	<div class="edc-rail__list-heading">
-		<span>{ i18n.T(ctx, "tickets.my_tickets") }</span>
-		<button
-			type="button"
-			class="edc-rail__list-add"
-			aria-label={ i18n.T(ctx, "tickets.new") }
-			hx-get={ "/projects/" + projectSlug + "/tickets/new" }
-			hx-target="#modal-root"
-			hx-swap="innerHTML"
-		>
-			<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-				<path d="M12 5v14M5 12h14"></path>
-			</svg>
-		</button>
-	</div>
+	<button
+		type="button"
+		class="edc-rail__new"
+		hx-get={ "/projects/" + projectSlug + "/tickets/new" }
+		hx-target="#modal-root"
+		hx-swap="innerHTML"
+	>
+		<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+			<path d="M12 5v14M5 12h14"></path>
+		</svg>
+		{ i18n.T(ctx, "tickets.new") }
+	</button>
+	<h2 class="edc-rail__group">{ i18n.T(ctx, "tickets.my_tickets") }</h2>
 	if len(cards) == 0 {
 		<div class="edc-rail__list-empty">{ i18n.T(ctx, "tickets.none") }</div>
 	} else {

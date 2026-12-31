@@ -2,7 +2,6 @@ package component
 
 import (
 	"strconv"
-	"strings"
 
 	"edecan/internal/http/view/markdown"
 	"edecan/internal/i18n"
@@ -15,7 +14,6 @@ type ChatMessageProps struct {
 	Content     string // Markdown
 	Timestamp   string
 	IsStreaming bool
-	AuthorName  string
 	// Reasoning porte le raisonnement (« thinking ») exposé par le modèle, le
 	// cas échéant — affiché au-dessus de la bulle dans une section repliable
 	// (ouverte pendant le streaming, repliée une fois la réponse figée).
@@ -41,17 +39,6 @@ func (p ChatMessageProps) isUser() bool {
 
 func (p ChatMessageProps) isSystem() bool {
 	return p.Role == "system" || p.Role == "summary"
-}
-
-func initials(name string) string {
-	if name == "" {
-		return "US"
-	}
-	runes := []rune(strings.ToUpper(name))
-	if len(runes) == 1 {
-		return string(runes[0])
-	}
-	return string(runes[:2])
 }
 
 // toolGroup porte un outil et le nombre d'appels consécutifs qui lui ont été
@@ -97,14 +84,13 @@ templ ChatMessage(props ChatMessageProps) {
 		</div>
 	} else {
 		<div class={ classes("edc-message", ifClass(props.isUser(), "edc-message--user"), ifClass(!props.isUser(), "edc-message--assistant")) }>
-			if props.isUser() {
-				<div class="edc-message__avatar">
-					{ initials(props.AuthorName) }
-				</div>
-			} else {
-				<div class="edc-message__avatar edc-message__avatar--ai">{ i18n.T(ctx, "chat.ai_initials") }</div>
-			}
 			<div class="edc-message__col">
+				// La disposition seule distingue les deux rôles à l'écran.
+				if props.isUser() {
+					<span class="edc-sr-only">{ i18n.T(ctx, "chat.role_question") }</span>
+				} else {
+					<span class="edc-sr-only">{ i18n.T(ctx, "chat.role_answer") }</span>
+				}
 				if len(props.Tools) > 0 {
 					<div class={ classes("edc-tools", ifClass(props.IsStreaming, "edc-tools--active")) }>
 						for _, group := range groupTools(props.Tools) {
@@ -152,9 +138,7 @@ templ ChatMessage(props ChatMessageProps) {
 				if len(props.Attachments) > 0 {
 					@ChatAttachments(props.Attachments)
 				}
-				if props.Timestamp != "" {
-					<span class="edc-message__timestamp">{ props.Timestamp }</span>
-				}
+				<div class="edc-message__foot">
 				if !props.IsStreaming && props.Content != "" {
 					// Source Markdown brute, exposée pour la copie sans être rendue :
 					// le contenu d'un <template> n'est pas affiché et templ échappe le
@@ -189,6 +173,10 @@ templ ChatMessage(props ChatMessageProps) {
 						}
 					</div>
 				}
+					if props.Timestamp != "" {
+						<span class="edc-message__timestamp">{ props.Timestamp }</span>
+					}
+				</div>
 			</div>
 		</div>
 	}
@@ -201,7 +189,6 @@ type ChatMessageEditorProps struct {
 	// restaurer la bulle d'origine.
 	Href       string
 	Content    string
-	AuthorName string
 }
 
 // ChatMessageEditor remplace la bulle d'un message utilisateur par sa zone
@@ -214,9 +201,6 @@ type ChatMessageEditorProps struct {
 // chemin inverse.
 templ ChatMessageEditor(props ChatMessageEditorProps) {
 	<div class="edc-message edc-message--user edc-message--editing">
-		<div class="edc-message__avatar">
-			{ initials(props.AuthorName) }
-		</div>
 		<div class="edc-message__col">
 			<form
 				class="edc-message-editor"

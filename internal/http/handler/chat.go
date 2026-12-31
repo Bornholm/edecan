@@ -78,7 +78,6 @@ func buildMessageProps(ctx context.Context, messages []*model.Message, authorNam
 			Content:     m.Content,
 			Reasoning:   m.Reasoning,
 			Timestamp:   formatTime(ctx, m.CreatedAt),
-			AuthorName:  authorName,
 			Attachments: attachmentChips(m.Attachments),
 		}
 		if editable && m.Role == model.MessageRoleUser {
@@ -316,7 +315,6 @@ func (h *Handlers) PostMessage(w http.ResponseWriter, r *http.Request) {
 		Role:        "user",
 		Content:     msg.Content,
 		Timestamp:   formatTime(ctx, msg.CreatedAt),
-		AuthorName:  user.DisplayName,
 		Attachments: attachmentChips(msg.Attachments),
 		// Le message tout juste envoyé est rééditable comme les autres : sans
 		// cela, l'action n'apparaîtrait qu'au rechargement de la page — alors
@@ -370,6 +368,9 @@ func writeSSEComment(w http.ResponseWriter, flusher http.Flusher, text string) {
 func writeAssistantFragment(w http.ResponseWriter, flusher http.Flusher, r *http.Request, content, reasoning string, tools []string, streaming bool) {
 	var buf bytes.Buffer
 	props := component.ChatMessageProps{Role: "assistant", Content: content, Reasoning: reasoning, Tools: tools, IsStreaming: streaming}
+	if !streaming {
+		props.Timestamp = formatTime(r.Context(), time.Now())
+	}
 	if err := component.ChatMessage(props).Render(r.Context(), &buf); err != nil {
 		return
 	}
@@ -768,9 +769,8 @@ func (h *Handlers) EditMessageForm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	render(w, r, component.ChatMessageEditor(component.ChatMessageEditorProps{
-		Href:       messageHref(slug, sessionIDStr, msg.ID),
-		Content:    msg.Content,
-		AuthorName: user.DisplayName,
+		Href:    messageHref(slug, sessionIDStr, msg.ID),
+		Content: msg.Content,
 	}))
 }
 
@@ -794,11 +794,10 @@ func (h *Handlers) MessageView(w http.ResponseWriter, r *http.Request) {
 	}
 
 	render(w, r, component.ChatMessage(component.ChatMessageProps{
-		Role:       string(msg.Role),
-		Content:    msg.Content,
-		Timestamp:  formatTime(ctx, msg.CreatedAt),
-		AuthorName: user.DisplayName,
-		Href:       messageHref(slug, sessionIDStr, msg.ID),
+		Role:      string(msg.Role),
+		Content:   msg.Content,
+		Timestamp: formatTime(ctx, msg.CreatedAt),
+		Href:      messageHref(slug, sessionIDStr, msg.ID),
 	}))
 }
 

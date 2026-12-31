@@ -1019,6 +1019,10 @@
 // fichiers choisis et reconstruit l'input via un DataTransfer — seule façon
 // d'assigner une FileList — quand l'utilisateur en retire un.
 //
+// Les fichiers viennent du sélecteur, d'un glisser-déposer sur la conversation
+// ou d'un collage dans la saisie (capture d'écran) ; ces deux derniers
+// s'ajoutent à la sélection.
+//
 // Il gère aussi l'attribut « required » de la zone de saisie : un envoi réduit à
 // des fichiers est légitime, mais un envoi entièrement vide ne l'est pas.
 (function () {
@@ -1113,8 +1117,84 @@
     }
   }
 
+  function add(files) {
+    const el = input();
+    const all = new DataTransfer();
+    [el.files, files].forEach(function (source) {
+      Array.prototype.forEach.call(source, function (file) {
+        all.items.add(file);
+      });
+    });
+    el.files = all.files;
+    render();
+    const textarea = document.querySelector(".edc-chat__composer-input");
+    if (textarea) {
+      textarea.focus();
+    }
+  }
+
+  // dropZone retourne la conversation survolée par un glisser de fichiers, si
+  // elle en accepte : un texte ou un lien déplacé n'est pas concerné.
+  function dropZone(evt) {
+    const hasFiles =
+      evt.dataTransfer &&
+      Array.prototype.indexOf.call(evt.dataTransfer.types, "Files") !== -1;
+    return hasFiles && input() && evt.target.closest
+      ? evt.target.closest("[data-edc-drop]")
+      : null;
+  }
+
+  function highlight(zone) {
+    document.querySelectorAll(".edc-chat--drop").forEach(function (el) {
+      if (el !== zone) {
+        el.classList.remove("edc-chat--drop");
+      }
+    });
+    if (zone) {
+      zone.classList.add("edc-chat--drop");
+    }
+  }
+
+  function listenDrops() {
+    document.addEventListener("dragover", function (evt) {
+      const zone = dropZone(evt);
+      highlight(zone);
+      if (zone) {
+        evt.preventDefault(); // sans quoi le navigateur ouvrirait le fichier
+      }
+    });
+    document.addEventListener("dragleave", function (evt) {
+      // relatedTarget nul : le pointeur a quitté la fenêtre.
+      if (!evt.relatedTarget) {
+        highlight(null);
+      }
+    });
+    document.addEventListener("drop", function (evt) {
+      const zone = dropZone(evt);
+      highlight(null);
+      if (zone) {
+        evt.preventDefault();
+        add(evt.dataTransfer.files);
+      }
+    });
+    document.addEventListener("paste", function (evt) {
+      const files = evt.clipboardData && evt.clipboardData.files;
+      if (
+        files &&
+        files.length > 0 &&
+        input() &&
+        evt.target.matches &&
+        evt.target.matches(".edc-chat__composer-input")
+      ) {
+        evt.preventDefault();
+        add(files);
+      }
+    });
+  }
+
   window.edc.register("attach", {
     init: function () {
+      listenDrops();
       document.addEventListener("change", function (evt) {
         if (evt.target.matches && evt.target.matches("[data-edc-file-input]")) {
           render();

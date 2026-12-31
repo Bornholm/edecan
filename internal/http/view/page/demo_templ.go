@@ -353,10 +353,9 @@ func Demo() templ.Component {
 				return templ_7745c5c3_Err
 			}
 			templ_7745c5c3_Err = component.ChatMessage(component.ChatMessageProps{
-				Role:       "user",
-				Content:    "Mon export PDF échoue depuis ce matin, vous pouvez regarder ?",
-				AuthorName: "Alice Martin",
-				Timestamp:  "10:42",
+				Role:      "user",
+				Content:   "Mon export PDF échoue depuis ce matin, vous pouvez regarder ?",
+				Timestamp: "10:42",
 			}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

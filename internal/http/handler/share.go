@@ -8,7 +8,6 @@ import (
 	"edecan/internal/core/model"
 	"edecan/internal/http/view/component"
 	"edecan/internal/http/view/page"
-	"edecan/internal/i18n"
 )
 
 // shareURL compose l'URL publique absolue d'un partage à partir de la BaseURL
@@ -100,7 +99,6 @@ func anonymizeMessages(ctx context.Context, messages []*model.Message) []compone
 		props = append(props, component.ChatMessageProps{
 			Role:        string(m.Role),
 			Content:     m.Content,
-			AuthorName:  i18n.T(ctx, "role.user"),
 			Attachments: attachmentChips(m.Attachments),
 		})
 	}
