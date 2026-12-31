@@ -10,9 +10,9 @@ import (
 	"edecan/internal/core/model"
 )
 
-// TicketBackend abstrait un système externe de tickets (Gitea par défaut ;
-// Redmine, SQLite interne en option — cf. SPEC §Glossaire). Le backend est
-// la source de vérité unique : edecán ne persiste aucun contenu de ticket.
+// TicketBackend abstrait un système externe de tickets (Gitea ou GitHub). Le
+// backend est toujours un outil distant, source de vérité unique : edecán ne
+// persiste aucun contenu de ticket.
 //
 // Toutes les méthodes opèrent sous le compte technique edecán
 // (cf. SPEC §Glossaire : Compte technique) ; l'identité du demandeur réel
