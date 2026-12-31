@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hashicorp/golang-lru/v2/expirable"
@@ -16,6 +17,7 @@ import (
 	"edecan/internal/core/port"
 	"edecan/internal/core/service"
 	"edecan/internal/http/view/component"
+	"edecan/internal/http/view/layout"
 	"edecan/internal/http/view/page"
 	"edecan/internal/i18n"
 )
@@ -37,6 +39,11 @@ const ticketCardsCacheTTL = 20 * time.Second
 // combinaison projet/utilisateur/rôle) — largement suffisant au regard du
 // nombre d'utilisateurs simultanés attendu.
 const ticketCardsCacheSize = 256
+
+// ticketFetchConcurrency borne les appels simultanés au backend pour construire
+// une liste de cartes : assez pour ne pas additionner leurs délais, sans
+// l'assaillir.
+const ticketFetchConcurrency = 8
 
 // ticketCardsCacheKey identifie un jeu de cartes de ticket en cache — un
 // User et un Support du même projet ne voient pas les mêmes tickets
@@ -113,36 +120,49 @@ func (h *Handlers) fetchTicketCards(ctx context.Context, slug string, project mo
 		return nil, err
 	}
 
-	cards := make([]component.TicketCardProps, 0, len(mappings))
-	for _, m := range mappings {
-		card := component.TicketCardProps{
-			TicketRef:   string(m.Ref),
-			Project:     project.Name,
-			Href:        fmt.Sprintf("/projects/%s/tickets/%s", slug, m.Ref),
-			FromSession: m.SessionID != nil,
-			CreatedAt:   formatDateTime(ctx, m.CreatedAt),
-		}
-
-		ticket, err := h.TicketService.Get(ctx, project.ID, user, role, m.Ref)
-		switch {
-		case err == nil:
-			card.Title = ticket.Title
-			card.Status = string(ticket.Status)
-			card.CommentCount = len(ticket.Comments)
-			card.HasAttachments = len(ticket.Attachments) > 0
-		case errors.Is(err, port.ErrTicketNotFound):
-			// Issue supprimée côté backend mais mapping local présent
-			// (SPEC §Edge Cases).
-			card.Title = "Ticket introuvable dans le backend"
-			card.Status = "pending"
-		default:
-			h.Logger.ErrorContext(ctx, "lecture du ticket", "ref", m.Ref, "error", err)
-			card.Title = "Ticket temporairement indisponible"
-			card.Status = "pending"
-		}
-		cards = append(cards, card)
+	cards := make([]component.TicketCardProps, len(mappings))
+	slots := make(chan struct{}, ticketFetchConcurrency)
+	var pending sync.WaitGroup
+	for i, m := range mappings {
+		slots <- struct{}{}
+		pending.Go(func() {
+			defer func() { <-slots }()
+			cards[i] = h.fetchTicketCard(ctx, slug, project, user, role, m)
+		})
 	}
-	return cards, nil
+	pending.Wait()
+	// Une page quittée interrompt ces lectures : les cartes sont alors
+	// incomplètes et ne doivent pas entrer dans le cache.
+	return cards, ctx.Err()
+}
+
+func (h *Handlers) fetchTicketCard(ctx context.Context, slug string, project model.Project, user *model.User, role model.Role, m *model.TicketMapping) component.TicketCardProps {
+	card := component.TicketCardProps{
+		TicketRef:   string(m.Ref),
+		Project:     project.Name,
+		Href:        fmt.Sprintf("/projects/%s/tickets/%s", slug, m.Ref),
+		FromSession: m.SessionID != nil,
+		CreatedAt:   formatDateTime(ctx, m.CreatedAt),
+	}
+
+	ticket, err := h.TicketService.Get(ctx, project.ID, user, role, m.Ref)
+	switch {
+	case err == nil:
+		card.Title = ticket.Title
+		card.Status = string(ticket.Status)
+		card.CommentCount = len(ticket.Comments)
+		card.HasAttachments = len(ticket.Attachments) > 0
+	case errors.Is(err, port.ErrTicketNotFound):
+		// Issue supprimée côté backend mais mapping local présent
+		// (SPEC §Edge Cases).
+		card.Title = "Ticket introuvable dans le backend"
+		card.Status = "pending"
+	default:
+		h.Logger.ErrorContext(ctx, "lecture du ticket", "ref", m.Ref, "error", err)
+		card.Title = "Ticket temporairement indisponible"
+		card.Status = "pending"
+	}
+	return card
 }
 
 // attachmentEntries construit les liens de téléchargement proxifiés pour les
@@ -178,6 +198,37 @@ func countActiveTickets(cards []component.TicketCardProps) int {
 		}
 	}
 	return n
+}
+
+// ticketBadge retourne le nombre de tickets actifs à afficher dans le rail.
+// pending est vrai s'il n'est pas déjà connu : la page le demande alors après
+// son affichage (cf. TicketCount). L'attendre suspendrait l'affichage d'une
+// conversation à l'outil de tickets, interrogé ticket par ticket.
+func (h *Handlers) ticketBadge(project model.Project, user *model.User, role model.Role) (count int, pending bool) {
+	if !project.HasTicketBackend() {
+		return 0, false
+	}
+	cards, ok := h.TicketCardsCache.Get(ticketCardsCacheKey{ProjectID: project.ID, UserID: user.ID, Role: role})
+	if !ok {
+		return 0, true
+	}
+	return countActiveTickets(cards), false
+}
+
+// TicketCount rend la pastille des tickets actifs du rail.
+func (h *Handlers) TicketCount(w http.ResponseWriter, r *http.Request) {
+	slug, user, ctx := r.PathValue("slug"), currentUser(r), r.Context()
+	project, role, err := h.ticketProjectAndRole(ctx, slug, user)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	cards, err := h.ticketCards(ctx, slug, project, user, role, "")
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	render(w, r, layout.TicketBadge(countActiveTickets(cards)))
 }
 
 // TicketsList affiche les tickets visibles selon le rôle : un User voit les

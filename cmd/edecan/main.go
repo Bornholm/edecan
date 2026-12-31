@@ -271,6 +271,7 @@ func main() {
 	protected.HandleFunc("POST /projects/{slug}/chat/{sessionID}/share/revoke", h.ShareRevokeHandler)
 
 	protected.HandleFunc("GET /projects/{slug}/tickets", h.TicketsList)
+	protected.HandleFunc("GET /projects/{slug}/tickets/count", h.TicketCount)
 	protected.HandleFunc("GET /projects/{slug}/tickets/new", h.NewTicketFormHandler)
 	protected.HandleFunc("POST /projects/{slug}/tickets", h.CreateTicket)
 	protected.HandleFunc("GET /projects/{slug}/tickets/{ref}", h.TicketDetailHandler)

@@ -1254,6 +1254,16 @@ html[data-theme="light"] .edc-theme-icon--moon {
   color: var(--fg-3);
   font-size: var(--text-sm);
 }
+/* Changement de conversation : l'atténuation n'apparaît que s'il se fait
+   attendre, une réponse rapide n'ayant pas à clignoter. */
+#edc-content {
+  transition: opacity var(--transition-fast);
+}
+#edc-content[aria-busy="true"] {
+  opacity: 0.5;
+  transition-delay: 200ms;
+}
+
 .edc-rail__search {
   position: relative;
   display: flex;

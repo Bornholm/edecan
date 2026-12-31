@@ -2,6 +2,8 @@ package handler
 
 import (
 	"net/http"
+	"net/url"
+	"path"
 	"time"
 
 	"edecan/internal/http/view/page"
@@ -12,12 +14,23 @@ import (
 // résultat : environ deux lignes du rail.
 const snippetLength = 90
 
+// openSession retourne l'identifiant de la session affichée à l'adresse
+// pageURL ; toute autre page donne une valeur qui n'est celle d'aucune session.
+func openSession(pageURL string) string {
+	u, err := url.Parse(pageURL)
+	if err != nil {
+		return ""
+	}
+	return path.Base(u.Path)
+}
+
 // SearchSessions retourne la liste du rail restreinte aux sessions répondant à
-// la recherche q, ou la liste entière si q est vide. active est la session
-// ouverte, à repérer dans la liste.
+// la recherche q, ou la liste entière si q est vide.
 func (h *Handlers) SearchSessions(w http.ResponseWriter, r *http.Request) {
 	slug, user, ctx := r.PathValue("slug"), currentUser(r), r.Context()
-	active := r.FormValue("active")
+	// La session ouverte, à repérer dans la liste, se lit dans l'adresse de la
+	// page : elle change sans que le champ de recherche soit recomposé.
+	active := openSession(r.Header.Get("HX-Current-URL"))
 
 	project, _, err := h.projectAndRole(ctx, slug, user)
 	if err != nil {
