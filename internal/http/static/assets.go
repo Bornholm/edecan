@@ -146,14 +146,14 @@ var (
 )
 
 // bundle remplace dans loaded la feuille name par sa version assemblée : ses
-// `@import './…'` cèdent la place au contenu des feuilles visées. Une seule
-// profondeur est admise : un `@import` dans une feuille importée se retrouverait
-// au milieu du résultat, où le navigateur l'ignorerait en silence.
+// `@import` cèdent la place au contenu des feuilles visées. Une seule profondeur
+// est admise : un `@import` dans une feuille importée se retrouverait au milieu
+// du résultat, où le navigateur l'ignorerait en silence.
 //
 // Les feuilles assemblées ne sont plus servies seules : leurs `url()` relatives
 // n'y sont pas versionnées, et rien ne doit s'y référer.
 func bundle(name string, loaded map[string]*asset) error {
-	entry, err := versionURLs(name, loaded)
+	rest, err := stylesheetSource(name, loaded)
 	if err != nil {
 		return err
 	}
@@ -179,19 +179,27 @@ func bundle(name string, loaded map[string]*asset) error {
 			return err
 		}
 		imported = append(imported, target)
-		return append(content, '\n')
-	})
-	if failure != nil {
-		return failure
+		out = append(append(out, content...), '\n')
 	}
-	if bytes.Contains(out, []byte("@import")) {
-		return fmt.Errorf("%s: @import non résolu après assemblage", name)
+	body, err := versionURLs(name, bytes.TrimLeft(rest, "\r\n"), loaded)
+	if err != nil {
+		return err
 	}
 	for _, target := range imported {
 		delete(loaded, target)
 	}
-	loaded[name], err = newAsset(name, out)
+	loaded[name], err = newAsset(name, append(out, body...))
 	return err
+}
+
+// stylesheetSource retourne la feuille name sans ses commentaires : ce qui y est
+// cité n'a ni à exister, ni à être assemblé.
+func stylesheetSource(name string, loaded map[string]*asset) ([]byte, error) {
+	sheet, ok := loaded[name]
+	if !ok {
+		return nil, fmt.Errorf("feuille de styles %s introuvable", name)
+	}
+	return cssComment.ReplaceAll(bytes.TrimPrefix(sheet.raw, []byte("\ufeff")), nil), nil
 }
 
 var (
