@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -109,6 +110,65 @@ func (r *sessionRepository) fillExcerpts(ctx context.Context, u model.UserID, p 
 		}
 	}
 	return nil
+}
+
+// visibleMessage restreint les messages m à ceux que l'utilisateur voit : ni
+// tours d'outils, ni résumés internes.
+const visibleMessage = "m.session_id = s.id AND m.role IN ('user', 'assistant') AND COALESCE(m.tool_calls, '') = ''"
+
+// matchMargin est le nombre de caractères rapportés de part et d'autre du mot
+// trouvé : bien plus que n'en montre un extrait, une fois le Markdown retiré.
+const matchMargin = 1000
+
+func (r *sessionRepository) SearchByUserAndProject(ctx context.Context, u model.UserID, p model.ProjectID, words []string, limit int) ([]*model.SessionMatch, error) {
+	if len(words) == 0 {
+		return nil, nil
+	}
+
+	// Chaque message est lu une fois, quel que soit le nombre de mots : mask
+	// indique ceux qu'il contient, un bit par mot. Du mieux classé, qui en
+	// contient le plus, seul est rapporté le passage qui entoure le premier. Ne
+	// retenir dans hits que les masques non nuls ferait appeler edc_match deux fois
+	// par message, pour un temps presque doublé.
+	joined := strings.Join(words, " ")
+	args := []any{joined, uint(u), string(p), joined, matchMargin, uint(u), string(p)}
+	var score, where []string
+	for i, word := range words {
+		score = append(score, fmt.Sprintf("(h.mask >> %d & 1)", i))
+		where = append(where, fmt.Sprintf(`(edc_match(s.title, ?) >> %[1]d & 1 OR s.converted_ticket_ref = ?
+			OR EXISTS (SELECT 1 FROM hits h WHERE h.session_id = s.id AND h.mask >> %[1]d & 1))`, i))
+		args = append(args, joined, strings.TrimPrefix(word, "#"))
+	}
+	query := `WITH hits AS MATERIALIZED (
+			SELECT m.id, m.session_id, edc_match(m.content, ?) AS mask
+			FROM sessions s JOIN messages m ON ` + visibleMessage + `
+			WHERE s.user_id = ? AND s.project_id = ?
+		)
+		SELECT s.*, COALESCE((SELECT edc_around(content, ?, ?) FROM messages WHERE id = (
+			SELECT h.id FROM hits h WHERE h.session_id = s.id AND h.mask > 0
+			ORDER BY ` + strings.Join(score, " + ") + ` DESC, h.id LIMIT 1)), '') AS message
+		FROM sessions s WHERE s.user_id = ? AND s.project_id = ? AND ` + strings.Join(where, " AND ") + `
+		ORDER BY s.updated_at DESC LIMIT ?`
+	args = append(args, limit)
+
+	var rows []struct {
+		SessionRow `gorm:"embedded"`
+		Message    string
+	}
+	if err := r.db.WithContext(ctx).Raw(query, args...).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("recherche de sessions: %w", err)
+	}
+
+	matches := make([]*model.SessionMatch, len(rows))
+	sessions := make([]*model.Session, len(rows))
+	for i, row := range rows {
+		matches[i] = &model.SessionMatch{Session: sessionFromRow(row.SessionRow), Message: row.Message}
+		sessions[i] = &matches[i].Session
+	}
+	if err := r.fillExcerpts(ctx, u, p, sessions); err != nil {
+		return nil, err
+	}
+	return matches, nil
 }
 
 // SetTitle utilise UpdateColumn, qui laisse updated_at inchangé : titrer une

@@ -30,6 +30,14 @@ type Session struct {
 	UpdatedAt          time.Time
 }
 
+// SessionMatch est une session répondant à une recherche. Message est le passage
+// trouvé dans le message qui y répond le mieux, vide si seul le titre ou le
+// ticket y répond.
+type SessionMatch struct {
+	Session Session
+	Message string
+}
+
 // MaxSessionTitleLength borne la longueur d'un titre, en caractères.
 const MaxSessionTitleLength = 120
 

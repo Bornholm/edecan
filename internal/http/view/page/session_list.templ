@@ -1,0 +1,129 @@
+package page
+
+import (
+	"strconv"
+
+	"edecan/internal/i18n"
+	"edecan/internal/textsearch"
+)
+
+// sessionSearch est l'unique champ de recherche des conversations : titres,
+// messages et numéros de ticket. Raccourci Ctrl K (cf. app.js, module search).
+templ sessionSearch(projectSlug string, current *SessionEntry) {
+	<div class="edc-rail__search">
+		<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+			<circle cx="11" cy="11" r="7"></circle>
+			<path d="M20 20l-4-4"></path>
+		</svg>
+		if current != nil {
+			<input type="hidden" name="active" value={ current.ID }/>
+		}
+		<input
+			type="search"
+			name="q"
+			class="edc-rail__search-input"
+			placeholder={ i18n.T(ctx, "chat.search") }
+			aria-label={ i18n.T(ctx, "chat.search") }
+			aria-controls="session-list"
+			aria-keyshortcuts="Control+K Meta+K"
+			autocomplete="off"
+			maxlength="200"
+			hx-get={ "/projects/" + projectSlug + "/chat/sessions" }
+			hx-trigger="input changed delay:200ms, search"
+			hx-include="closest .edc-rail__search"
+			hx-target="#session-list"
+			hx-sync="this:replace"
+			data-edc-search
+		/>
+		<kbd class="edc-rail__search-key" aria-hidden="true">Ctrl K</kbd>
+	</div>
+}
+
+// SessionList est la liste des sessions, groupée par période.
+templ SessionList(projectSlug string, sessions []SessionEntry) {
+	if len(sessions) == 0 {
+		<div class="edc-rail__list-empty">{ i18n.T(ctx, "chat.no_sessions") }</div>
+	}
+	for i, s := range sessions {
+		if startsPeriod(sessions, i) {
+			<h2 class="edc-rail__group">{ s.Period }</h2>
+		}
+		@sessionItem(projectSlug, s)
+	}
+}
+
+// SessionResults est la liste des sessions répondant à une recherche ; more
+// indique que d'autres y répondent aussi.
+templ SessionResults(projectSlug string, sessions []SessionEntry, more bool) {
+	<div class="edc-rail__group" role="status">
+		switch {
+			case more:
+				{ i18n.T(ctx, "chat.search_more", "Count", strconv.Itoa(len(sessions))) }
+			case len(sessions) == 0:
+				{ i18n.T(ctx, "chat.search_none") }
+			case len(sessions) == 1:
+				{ i18n.T(ctx, "chat.search_one") }
+			default:
+				{ i18n.T(ctx, "chat.search_many", "Count", strconv.Itoa(len(sessions))) }
+		}
+	</div>
+	for _, s := range sessions {
+		@sessionItem(projectSlug, s)
+	}
+}
+
+templ sessionItem(projectSlug string, s SessionEntry) {
+	<div class={ "edc-session-item", templ.KV("edc-session-item--active", s.Active) }>
+		<a
+			class="edc-session-item__link"
+			href={ templ.SafeURL(sessionHref(projectSlug, s.ID)) }
+			if s.Active {
+				aria-current="page"
+			}
+		>
+			<div class="edc-session-item__row">
+				if len(s.Highlight) > 0 {
+					<span id={ "session-rail-title-" + s.ID } class="edc-session-item__title" title={ s.Title }>
+						@segments(s.Highlight)
+					</span>
+				} else {
+					@sessionRailTitle(s.ID, s.Title, false)
+				}
+			</div>
+			if len(s.Snippet) > 0 {
+				<div class="edc-session-item__snippet">
+					@segments(s.Snippet)
+				</div>
+			}
+			<div class="edc-session-item__meta">
+				<time class="edc-session-item__when" datetime={ s.WhenISO } title={ s.WhenFull }>{ s.When }</time>
+				if s.TicketRef != "" {
+					<span class="edc-session-item__chip edc-session-item__chip--ticket">#{ s.TicketRef }</span>
+				}
+			</div>
+		</a>
+		if s.TicketRef == "" {
+			<form
+				method="post"
+				action={ templ.SafeURL(sessionHref(projectSlug, s.ID) + "/delete") }
+				onsubmit={ confirmScript(i18n.T(ctx, "chat.delete_session_confirm")) }
+			>
+				<button type="submit" class="edc-session-item__delete" aria-label={ i18n.T(ctx, "chat.delete_session") }>
+					<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+						<path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0l-1 14a2 2 0 01-2 2H7a2 2 0 01-2-2L4 6"></path>
+					</svg>
+				</button>
+			</form>
+		}
+	</div>
+}
+
+templ segments(parts []textsearch.Segment) {
+	for _, part := range parts {
+		if part.Match {
+			<mark>{ part.Text }</mark>
+		} else {
+			{ part.Text }
+		}
+	}
+}

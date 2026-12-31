@@ -250,6 +250,7 @@ func main() {
 	protected.HandleFunc("GET /projects/{slug}/home", h.ProjectHome)
 	protected.HandleFunc("GET /projects/{slug}/chat", h.ChatHome)
 	protected.HandleFunc("POST /projects/{slug}/chat/sessions", h.NewSession)
+	protected.HandleFunc("GET /projects/{slug}/chat/sessions", h.SearchSessions)
 	protected.HandleFunc("GET /projects/{slug}/chat/{sessionID}", h.SessionView)
 	protected.HandleFunc("POST /projects/{slug}/chat/{sessionID}/messages", h.PostMessage)
 	protected.HandleFunc("GET /projects/{slug}/chat/{sessionID}/messages/{messageID}", h.MessageView)

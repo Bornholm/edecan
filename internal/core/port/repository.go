@@ -44,6 +44,11 @@ type SessionRepository interface {
 	// son dernier projet actif à la connexion. Retourne (nil, nil) si
 	// l'utilisateur n'a encore aucune session.
 	FindMostRecentByUser(ctx context.Context, u model.UserID) (*model.Session, error)
+	// SearchByUserAndProject retourne les limit sessions de u dans p, les plus
+	// récemment actives d'abord, dont le titre, les messages visibles ou le
+	// numéro de ticket répondent à chacun des mots — sous leur forme de
+	// comparaison, cf. textsearch.Words.
+	SearchByUserAndProject(ctx context.Context, u model.UserID, p model.ProjectID, words []string, limit int) ([]*model.SessionMatch, error)
 	// SetTitle remplace le titre de la session id si elle appartient à u. Avec
 	// onlyIfEmpty, un titre déjà présent est conservé : la condition est posée
 	// dans la requête, un titre saisi pendant qu'un autre est en cours de
