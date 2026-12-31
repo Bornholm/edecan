@@ -1,6 +1,8 @@
 package page
 
 import (
+	"context"
+
 	"edecan/internal/http/view/component"
 	"edecan/internal/http/view/layout"
 	"edecan/internal/i18n"
@@ -9,9 +11,20 @@ import (
 // SessionEntry est une entrée de la liste des sessions du projet
 // (SPEC §Chat, points 8-9 : sessions parallèles, reprise).
 type SessionEntry struct {
-	ID        string
-	Title     string
-	Active    bool
+	ID string
+	// Title est le titre de la session ou, à défaut, le début de sa première
+	// question. Vide ⇒ rien n'a encore été dit.
+	Title string
+	// Untitled indique qu'aucun titre n'a encore été rédigé ni saisi : la page
+	// demande alors à l'agent d'en proposer un (cf. autoTitle).
+	Untitled bool
+	Active   bool
+	// Period est l'intitulé du groupe où ranger la session. When en est la date
+	// abrégée, WhenFull et WhenISO la même date en clair et pour les machines.
+	Period   string
+	When     string
+	WhenFull string
+	WhenISO  string
 	TicketRef string // non vide ⇒ "A donné lieu au ticket #N" (SPEC §Handover, point 19)
 }
 
@@ -41,6 +54,20 @@ type ChatProps struct {
 
 func sessionHref(slug, id string) string { return "/projects/" + slug + "/chat/" + id }
 
+// startsPeriod indique si l'entrée i ouvre un nouveau groupe de la liste, triée
+// par date.
+func startsPeriod(sessions []SessionEntry, i int) bool {
+	return i == 0 || sessions[i].Period != sessions[i-1].Period
+}
+
+// chatTitle est le titre de l'onglet du navigateur.
+func chatTitle(ctx context.Context, current *SessionEntry) string {
+	if current != nil && current.Title != "" {
+		return current.Title
+	}
+	return i18n.T(ctx, "chat.page_title")
+}
+
 // composerEncoding choisit l'encodage d'envoi du composer. Le multipart n'est
 // demandé que lorsque des fichiers peuvent l'accompagner : c'est le seul
 // encodage qui les transporte, mais il alourdit inutilement un envoi de texte
@@ -69,23 +96,21 @@ templ chatSidebar(props ChatProps) {
 	if len(props.Sessions) == 0 {
 		<div class="edc-rail__list-empty">{ i18n.T(ctx, "chat.no_sessions") }</div>
 	} else {
-		for _, s := range props.Sessions {
+		for i, s := range props.Sessions {
+			if startsPeriod(props.Sessions, i) {
+				<h2 class="edc-rail__group">{ s.Period }</h2>
+			}
 			<div class={ "edc-session-item", templ.KV("edc-session-item--active", s.Active) }>
 				<a class="edc-session-item__link" href={ templ.SafeURL(sessionHref(props.ProjectSlug, s.ID)) }>
 					<div class="edc-session-item__row">
-						<span class="edc-session-item__title">
-							if s.Title != "" {
-								{ s.Title }
-							} else {
-								{ i18n.T(ctx, "chat.session_number", "ID", s.ID) }
-							}
-						</span>
+						@sessionRailTitle(s.ID, s.Title, false)
 					</div>
-					if s.TicketRef != "" {
-						<div class="edc-session-item__meta">
+					<div class="edc-session-item__meta">
+						<time class="edc-session-item__when" datetime={ s.WhenISO } title={ s.WhenFull }>{ s.When }</time>
+						if s.TicketRef != "" {
 							<span class="edc-session-item__chip edc-session-item__chip--ticket">#{ s.TicketRef }</span>
-						</div>
-					}
+						}
+					</div>
 				</a>
 				if s.TicketRef == "" {
 					<form
@@ -110,7 +135,7 @@ templ chatSidebar(props ChatProps) {
 // (SPEC §UI/UX Considerations ; cf. maquette).
 templ Chat(props ChatProps) {
 	@layout.Shell(layout.ShellProps{
-		Title:             i18n.T(ctx, "chat.page_title"),
+		Title:             chatTitle(ctx, props.CurrentSession),
 		UserDisplayName:   props.UserDisplayName,
 		UserRoleLabel:     props.UserRoleLabel,
 		ProjectName:       props.ProjectName,
@@ -154,13 +179,10 @@ templ Chat(props ChatProps) {
 				<div class="edc-chat-header">
 					<div class="edc-chat-header__inner">
 						<div class="edc-chat-header__main">
-							<div class="edc-chat-header__title">
-								if props.CurrentSession.Title != "" {
-									{ props.CurrentSession.Title }
-								} else {
-									{ i18n.T(ctx, "chat.session_number", "ID", props.CurrentSession.ID) }
-								}
-							</div>
+							@SessionTitle(props.ProjectSlug, props.CurrentSession.ID, props.CurrentSession.Title)
+							if props.CurrentSession.Untitled {
+								@autoTitle(props.ProjectSlug, props.CurrentSession.ID, len(props.Messages) > 0)
+							}
 							<div class="edc-chat-header__sub">
 								// Sur petit écran, l'indicateur « Agent actif » est masqué (CSS) :
 								// il coûte une ligne entière sans rien apprendre à l'utilisateur,

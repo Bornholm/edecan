@@ -102,6 +102,12 @@ type ChatAgent interface {
 	// pas d'identifier un candidat légitime.
 	DraftTicket(ctx context.Context, agent model.Agent, history []model.Message, candidates []model.TicketTemplate) (title string, body string, templateName string, err error)
 
+	// SuggestTitle propose un titre court pour la conversation, à partir de ses
+	// premiers échanges. Le texte retourné est celui du modèle, débarrassé de
+	// son habillage (guillemets, Markdown) ; il est vide si rien d'exploitable
+	// n'a été produit.
+	SuggestTitle(ctx context.Context, agent model.Agent, history []model.Message) (string, error)
+
 	// ForgetSession libère toute ressource associée à sessionID (ex. une
 	// connexion MCP ouverte pour cette session, cf. MCPIdentity.SessionID) —
 	// sans effet si l'agent n'a aucun état par session (aucun serveur MCP

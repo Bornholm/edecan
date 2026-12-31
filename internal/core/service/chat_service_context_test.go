@@ -16,7 +16,14 @@ import (
 
 // captureAgent enregistre l'historique qui lui est soumis, pour vérifier ce que
 // le modèle reçoit réellement.
-type captureAgent struct{ history []model.Message }
+type captureAgent struct {
+	history []model.Message
+	// title est le titre proposé par l'agent ; titleHistory, ce qui lui a été
+	// soumis pour le rédiger ; onSuggest, une action à mener pendant ce temps.
+	title        string
+	titleHistory []model.Message
+	onSuggest    func()
+}
 
 func (a *captureAgent) StreamReply(ctx context.Context, agent model.Agent, history []model.Message) (<-chan port.ChatChunk, error) {
 	a.history = history
@@ -31,6 +38,14 @@ func (a *captureAgent) Summarize(context.Context, model.Agent, []model.Message) 
 
 func (a *captureAgent) DraftTicket(context.Context, model.Agent, []model.Message, []model.TicketTemplate) (string, string, string, error) {
 	return "", "", "", nil
+}
+
+func (a *captureAgent) SuggestTitle(_ context.Context, _ model.Agent, history []model.Message) (string, error) {
+	a.titleHistory = history
+	if a.onSuggest != nil {
+		a.onSuggest()
+	}
+	return a.title, nil
 }
 
 func (a *captureAgent) ForgetSession(string) {}

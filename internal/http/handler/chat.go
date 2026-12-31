@@ -33,11 +33,21 @@ func parseSessionID(s string) (model.SessionID, error) {
 	return model.SessionID(v), nil
 }
 
-func buildSessionEntries(sessions []*model.Session, activeID string) []page.SessionEntry {
+func buildSessionEntries(ctx context.Context, sessions []*model.Session, activeID string) []page.SessionEntry {
+	now := time.Now()
 	entries := make([]page.SessionEntry, 0, len(sessions))
 	for _, s := range sessions {
 		idStr := strconv.FormatUint(uint64(s.ID), 10)
-		entry := page.SessionEntry{ID: idStr, Title: s.Title, Active: idStr == activeID}
+		entry := page.SessionEntry{
+			ID:       idStr,
+			Title:    s.DisplayTitle(),
+			Untitled: s.Title == "",
+			Active:   idStr == activeID,
+			Period:   i18n.T(ctx, period(now, s.UpdatedAt)),
+			When:     formatWhen(ctx, now, s.UpdatedAt),
+			WhenFull: formatDateTime(ctx, s.UpdatedAt),
+			WhenISO:  s.UpdatedAt.UTC().Format(time.RFC3339),
+		}
 		if s.ConvertedTicketRef != nil {
 			entry.TicketRef = string(*s.ConvertedTicketRef)
 		}
@@ -111,7 +121,7 @@ func (h *Handlers) ChatHome(w http.ResponseWriter, r *http.Request) {
 		UserDisplayName:   user.DisplayName,
 		UserRoleLabel:     userRoleLabel(ctx, role, project.Name),
 		Projects:          h.projectOptions(user),
-		Sessions:          buildSessionEntries(sessions, ""),
+		Sessions:          buildSessionEntries(ctx, sessions, ""),
 		HasTickets:        project.HasTicketBackend(),
 		HasHomepage:       h.hasHomepage(project, user),
 		ActiveTicketCount: activeTicketCount,
@@ -218,7 +228,7 @@ func (h *Handlers) SessionView(w http.ResponseWriter, r *http.Request) {
 		activeTicketCount = countActiveTickets(cards)
 	}
 
-	entries := buildSessionEntries(sessions, sessionIDStr)
+	entries := buildSessionEntries(ctx, sessions, sessionIDStr)
 	var current page.SessionEntry
 	for _, e := range entries {
 		if e.ID == sessionIDStr {

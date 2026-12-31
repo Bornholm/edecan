@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -204,4 +205,61 @@ func formatDateTime(ctx context.Context, t time.Time) string {
 
 func formatTime(ctx context.Context, t time.Time) string {
 	return t.Local().Format(i18n.T(ctx, "format.time"))
+}
+
+// Périodes de regroupement des sessions, de la plus récente à la plus ancienne.
+const (
+	periodToday = "chat.group_today"
+	periodWeek  = "chat.group_week"
+	periodOlder = "chat.group_older"
+)
+
+// period range t dans une période relative à now, en jours calendaires de
+// l'heure locale : une conversation de la veille au soir n'est pas
+// « aujourd'hui », même à quelques heures d'écart.
+func period(now, t time.Time) string {
+	now, t = now.Local(), t.Local()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	switch {
+	case !t.Before(today):
+		return periodToday
+	case !t.Before(today.AddDate(0, 0, -7)):
+		return periodWeek
+	default:
+		return periodOlder
+	}
+}
+
+// formatWhen rend une date aussi courte que sa période le permet : l'heure pour
+// aujourd'hui, le jour de la semaine pour les sept derniers jours, la date au
+// delà, avec l'année si ce n'est pas celle en cours. Les noms de mois et de
+// jours viennent des catalogues, le paquet time ne les connaissant qu'en
+// anglais.
+func formatWhen(ctx context.Context, now, t time.Time) string {
+	now, t = now.Local(), t.Local()
+	key := "format.date"
+	switch p := period(now, t); {
+	case p == periodToday:
+		return formatTime(ctx, t)
+	case p == periodWeek:
+		key = "format.day"
+	case t.Year() != now.Year():
+		key = "format.date_year"
+	}
+	return i18n.T(ctx, key,
+		"Weekday", nth(i18n.T(ctx, "format.weekdays"), int(t.Weekday())),
+		"Day", t.Day(),
+		"Month", nth(i18n.T(ctx, "format.months"), int(t.Month())-1),
+		"Year", t.Year(),
+	)
+}
+
+// nth retourne le n-ième mot de list, ou une chaîne vide si le catalogue est
+// incomplet.
+func nth(list string, n int) string {
+	words := strings.Fields(list)
+	if n < 0 || n >= len(words) {
+		return ""
+	}
+	return words[n]
 }

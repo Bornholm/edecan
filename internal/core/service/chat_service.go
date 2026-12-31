@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sync"
 	"time"
 
 	"edecan/internal/core/model"
@@ -40,6 +41,10 @@ type ChatService struct {
 	// refusé et rien n'est proposé côté interface (cf. AttachmentsEnabled).
 	attachments     port.MessageAttachmentRepository
 	attachmentStore port.AttachmentStore
+	// titling porte, par session, la rédaction de titre en cours (cf.
+	// EnsureTitle) : un canal fermé à la fin. L'état est propre au processus ; à
+	// plusieurs, un titre serait rédigé deux fois, mais seul le premier est écrit.
+	titling sync.Map
 }
 
 // Bornes du contenu de pièce jointe transmis au modèle. Au-delà, seule

@@ -715,7 +715,9 @@
       return;
     }
     // Dans une zone d'édition : abandon de la correction, sans toucher au reste.
-    const editor = evt.target.closest && evt.target.closest(".edc-message-editor");
+    const editor =
+      evt.target.closest &&
+      evt.target.closest(".edc-message-editor, [data-edc-title-editor]");
     if (editor) {
       const cancel = editor.querySelector("[hx-get]");
       if (cancel) {
@@ -736,8 +738,17 @@
   window.edc.register("editor", {
     init: function () {
       document.addEventListener("keydown", onKeydown);
-      document.body.addEventListener("htmx:afterSwap", function (evt) {
-        focusEditors(evt.target);
+      // htmx:load vise l'élément inséré ; htmx:afterSwap viserait l'élément
+      // remplacé, déjà détaché du document quand l'éditeur prend sa place.
+      document.body.addEventListener("htmx:load", function (evt) {
+        focusEditors(evt.detail.elt);
+      });
+      // Le titre rédigé par l'agent peut arriver pendant un renommage : il ne
+      // doit pas emporter la saisie. Il est enregistré, et « Annuler » l'affiche.
+      document.body.addEventListener("htmx:oobBeforeSwap", function (evt) {
+        if (evt.detail.target.matches("[data-edc-title-editor]")) {
+          evt.detail.shouldSwap = false;
+        }
       });
     },
   });

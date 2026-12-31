@@ -22,6 +22,9 @@ var ErrForbidden = errors.New("accès refusé")
 // ticket (cf. ChatService.DeleteSession).
 var ErrSessionHasTicket = errors.New("session liée à un ticket")
 
+// ErrEmptyTitle signale une tentative de donner un titre vide à une session.
+var ErrEmptyTitle = errors.New("titre vide")
+
 // ErrAttachmentsUnavailable signale une tentative de joindre un fichier alors
 // qu'aucun magasin de pièces jointes n'est configuré (server.chat_media_store).
 // L'interface n'offre alors pas la sélection de fichiers : cette erreur ne
