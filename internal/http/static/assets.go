@@ -49,25 +49,33 @@ func mustLoad(fsys fs.FS) map[string]*asset {
 
 func load(fsys fs.FS) (map[string]*asset, error) {
 	loaded := map[string]*asset{}
+	if err := addFiles(loaded, fsys, "", func(string) bool { return true }); err != nil {
+		return nil, err
+	}
+	if err := bundle(stylesheet, loaded); err != nil {
+		return nil, err
+	}
+	return loaded, nil
+}
+
+// addFiles ajoute à loaded les fichiers de fsys que keep retient, sous le
+// préfixe prefix.
+func addFiles(loaded map[string]*asset, fsys fs.FS, prefix string, keep func(name string) bool) error {
 	err := fs.WalkDir(fsys, ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
+		if err != nil || entry.IsDir() || !keep(name) {
 			return err
 		}
 		raw, err := fs.ReadFile(fsys, name)
 		if err != nil {
 			return err
 		}
-		loaded[name], err = newAsset(name, raw)
+		loaded[prefix+name], err = newAsset(name, raw)
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("lecture: %w", err)
+		return fmt.Errorf("lecture: %w", err)
 	}
-
-	if err := bundle(stylesheet, loaded); err != nil {
-		return nil, err
-	}
-	return loaded, nil
+	return nil
 }
 
 func newAsset(name string, raw []byte) (*asset, error) {
@@ -108,6 +116,10 @@ func contentType(name string) string {
 		return "text/javascript; charset=utf-8"
 	case ".woff2":
 		return "font/woff2"
+	case ".svg":
+		return "image/svg+xml"
+	case ".webp":
+		return "image/webp"
 	case ".txt":
 		return "text/plain; charset=utf-8"
 	}
@@ -127,14 +139,14 @@ var (
 )
 
 // bundle remplace dans loaded la feuille name par sa version assemblée : ses
-// `@import` cèdent la place au contenu des feuilles visées. Une seule profondeur
-// est admise : un `@import` dans une feuille importée se retrouverait au milieu
-// du résultat, où le navigateur l'ignorerait en silence.
+// `@import './…'` cèdent la place au contenu des feuilles visées. Une seule
+// profondeur est admise : un `@import` dans une feuille importée se retrouverait
+// au milieu du résultat, où le navigateur l'ignorerait en silence.
 //
 // Les feuilles assemblées ne sont plus servies seules : leurs `url()` relatives
 // n'y sont pas versionnées, et rien ne doit s'y référer.
 func bundle(name string, loaded map[string]*asset) error {
-	rest, err := stylesheetSource(name, loaded)
+	entry, err := versionURLs(name, loaded)
 	if err != nil {
 		return err
 	}
@@ -160,27 +172,19 @@ func bundle(name string, loaded map[string]*asset) error {
 			return err
 		}
 		imported = append(imported, target)
-		out = append(append(out, content...), '\n')
+		return append(content, '\n')
+	})
+	if failure != nil {
+		return failure
 	}
-	body, err := versionURLs(name, bytes.TrimLeft(rest, "\r\n"), loaded)
-	if err != nil {
-		return err
+	if bytes.Contains(out, []byte("@import")) {
+		return fmt.Errorf("%s: @import non résolu après assemblage", name)
 	}
 	for _, target := range imported {
 		delete(loaded, target)
 	}
-	loaded[name], err = newAsset(name, append(out, body...))
+	loaded[name], err = newAsset(name, out)
 	return err
-}
-
-// stylesheetSource retourne la feuille name sans ses commentaires : ce qui y est
-// cité n'a ni à exister, ni à être assemblé.
-func stylesheetSource(name string, loaded map[string]*asset) ([]byte, error) {
-	sheet, ok := loaded[name]
-	if !ok {
-		return nil, fmt.Errorf("feuille de styles %s introuvable", name)
-	}
-	return cssComment.ReplaceAll(bytes.TrimPrefix(sheet.raw, []byte("\ufeff")), nil), nil
 }
 
 var (

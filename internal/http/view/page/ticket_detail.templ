@@ -67,18 +67,6 @@ func ticketBadgeVariant(status model.TicketStatus) component.BadgeVariant {
 	return component.BadgeOpen
 }
 
-var ticketCommentAvatarColors = []string{"#6366F1", "#8B5CF6", "#06B6D4", "#10B981", "#F59E0B"}
-
-// ticketCommentAvatarColor dérive une couleur stable à partir du nom — pas
-// d'illustration décorative, seuls les avatars portent de la couleur
-// (SPEC §VISUAL FOUNDATIONS : Images & illustrations).
-func ticketCommentAvatarColor(name string) string {
-	if name == "" {
-		return ticketCommentAvatarColors[0]
-	}
-	return ticketCommentAvatarColors[int(name[0])%len(ticketCommentAvatarColors)]
-}
-
 func ticketCommentInitials(name string) string {
 	if name == "" {
 		return "??"
@@ -236,9 +224,6 @@ templ TicketDetail(props TicketDetailProps) {
 				<div class="edc-ticket-comment">
 					<div
 						class={ commentAvatarClass(c.Role) }
-						if c.Role == "" {
-							style={ "background:" + ticketCommentAvatarColor(c.Author) + "22;border:1px solid " + ticketCommentAvatarColor(c.Author) + "44;color:" + ticketCommentAvatarColor(c.Author) }
-						}
 					>
 						{ ticketCommentInitials(c.Author) }
 					</div>

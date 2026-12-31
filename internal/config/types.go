@@ -85,8 +85,12 @@ type PersonaConfig struct {
 // des pages (défaut : layout.DefaultBrandTitle). L'attribution « Propulsé par
 // edecán », avec la version et le lien vers le dépôt, reste affichée en pied
 // de la page de connexion.
+//
+// Theme est le chemin d'un répertoire contenant un thème : couleurs, polices et
+// logo propres à l'exploitant, hors du code d'edecán (cf. docs/themes.md).
 type BrandingConfig struct {
 	Title string `yaml:"title"`
+	Theme string `yaml:"theme"`
 }
 
 // ServerConfig regroupe les paramètres d'écoute HTTP et de session.

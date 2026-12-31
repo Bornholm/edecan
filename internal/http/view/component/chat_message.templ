@@ -43,18 +43,6 @@ func (p ChatMessageProps) isSystem() bool {
 	return p.Role == "system" || p.Role == "summary"
 }
 
-var avatarColors = []string{"#6366F1", "#8B5CF6", "#06B6D4", "#10B981", "#F59E0B"}
-
-// avatarColor dérive une couleur stable à partir du nom — pas d'illustration
-// décorative, seuls les avatars portent de la couleur (SPEC §VISUAL
-// FOUNDATIONS : Images & illustrations).
-func avatarColor(name string) string {
-	if name == "" {
-		return avatarColors[0]
-	}
-	return avatarColors[int(name[0])%len(avatarColors)]
-}
-
 func initials(name string) string {
 	if name == "" {
 		return "US"
@@ -110,7 +98,7 @@ templ ChatMessage(props ChatMessageProps) {
 	} else {
 		<div class={ classes("edc-message", ifClass(props.isUser(), "edc-message--user"), ifClass(!props.isUser(), "edc-message--assistant")) }>
 			if props.isUser() {
-				<div class="edc-message__avatar" style={ "background:" + avatarColor(props.AuthorName) + "22;border-color:" + avatarColor(props.AuthorName) + "44;color:" + avatarColor(props.AuthorName) }>
+				<div class="edc-message__avatar">
 					{ initials(props.AuthorName) }
 				</div>
 			} else {
@@ -226,7 +214,7 @@ type ChatMessageEditorProps struct {
 // chemin inverse.
 templ ChatMessageEditor(props ChatMessageEditorProps) {
 	<div class="edc-message edc-message--user edc-message--editing">
-		<div class="edc-message__avatar" style={ "background:" + avatarColor(props.AuthorName) + "22;border-color:" + avatarColor(props.AuthorName) + "44;color:" + avatarColor(props.AuthorName) }>
+		<div class="edc-message__avatar">
 			{ initials(props.AuthorName) }
 		</div>
 		<div class="edc-message__col">

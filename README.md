@@ -27,6 +27,10 @@ make run           # génère les templates puis lance le serveur
 
 Pour le développement, `make watch` relance le serveur à chaque modification.
 
+## Personnalisation
+
+Le nom affiché, les couleurs, les polices et le logo se changent par la configuration (`branding`), sans modifier le code : voir [docs/themes.md](docs/themes.md).
+
 ## Licence
 
 [AGPL-3.0](LICENCE.md)

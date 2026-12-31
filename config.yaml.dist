@@ -37,6 +37,9 @@ server:
 # en-tête Accept-Language du navigateur, français à défaut).
 branding:
   title: "edecán"
+  # Répertoire d'un thème (optionnel) : couleurs, polices et logo, sans rien
+  # modifier d'edecán. Voir docs/themes.md.
+  #theme: "/etc/edecan/theme"
 
 # Tous les textes destinés aux utilisateurs (idps[].label, magic_link.label,
 # magic_link.subject, magic_link.from_name, ticket_templates[].label,

@@ -56,12 +56,14 @@
   --bg-overlay: #1F2238;
   --bg-subtle:  #15172A;
   --bg-input:   #0E1020;
+  --bg-scrim:   rgba(0, 0, 0, 0.6); /* voile derrière une modale ou le tiroir */
 
   /* Foregrounds */
   --fg-1: #E6E9F4;
   --fg-2: #8892B0;
   --fg-3: #50597A;
   --fg-inverse: #0B0D17;
+  --fg-on-primary: #FFFFFF; /* texte et icônes posés sur --color-primary */
 
   /* Primary */
   --color-primary:        #6366F1;
@@ -135,12 +137,14 @@
   --bg-overlay: #EEF1FA;
   --bg-subtle:  #F8F9FE;
   --bg-input:   #FFFFFF;
+  --bg-scrim:   rgba(0, 0, 0, 0.6);
 
   /* Foregrounds */
   --fg-1: #0E1020;
   --fg-2: #3D4568;
   --fg-3: #8892B0;
   --fg-inverse: #FFFFFF;
+  --fg-on-primary: #FFFFFF;
 
   /* Primary */
   --color-primary:        #4F46E5;
