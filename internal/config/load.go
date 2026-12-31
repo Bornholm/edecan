@@ -216,9 +216,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("backend %q: tag vide", b.Name)
 		}
 		switch b.Type {
-		case "gitea", "github", "redmine", "sqlite":
+		case "gitea", "github", "redmine":
 		default:
-			return fmt.Errorf("backend %q: type %q inconnu (gitea|github|redmine|sqlite)", b.Name, b.Type)
+			return fmt.Errorf("backend %q: type %q inconnu (gitea|github|redmine)", b.Name, b.Type)
 		}
 		if b.Type == "gitea" && b.Gitea == nil {
 			return fmt.Errorf("backend %q: type gitea sans bloc gitea", b.Name)
