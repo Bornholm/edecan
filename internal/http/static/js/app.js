@@ -761,6 +761,31 @@
 (function () {
   "use strict";
 
+  // Recherche à laquelle répond la liste affichée, et attente de celle qui
+  // correspondra au champ quand Entrée la devance.
+  let listed = "";
+  let openFirst = false;
+
+  function clickFirst() {
+    openFirst = false;
+    const first = document.querySelector("#session-list .edc-session-item__link");
+    if (first) {
+      first.click();
+    }
+  }
+
+  function onSettle(evt) {
+    const field = document.querySelector("[data-edc-search]");
+    const detail = evt.detail;
+    if (!field || !detail.requestConfig || detail.requestConfig.elt !== field) {
+      return;
+    }
+    listed = detail.requestConfig.parameters.q || "";
+    if (openFirst && listed === field.value) {
+      clickFirst();
+    }
+  }
+
   function onKeydown(evt) {
     const field = document.querySelector("[data-edc-search]");
     if (!field || evt.isComposing) {
@@ -779,6 +804,7 @@
     if (evt.target !== field) {
       return;
     }
+    openFirst = false;
     if (evt.key === "Escape") {
       // Échap arrête sinon la génération en cours (cf. module editor).
       evt.preventDefault();
@@ -791,9 +817,10 @@
       }
     } else if (evt.key === "Enter") {
       evt.preventDefault();
-      const first = document.querySelector("#session-list .edc-session-item__link");
-      if (field.value && first) {
-        first.click();
+      if (field.value.trim() && listed === field.value) {
+        clickFirst();
+      } else {
+        openFirst = field.value.trim() !== "";
       }
     }
   }
@@ -801,6 +828,7 @@
   window.edc.register("search", {
     init: function () {
       document.addEventListener("keydown", onKeydown, true);
+      document.addEventListener("htmx:afterSettle", onSettle);
     },
   });
 })();

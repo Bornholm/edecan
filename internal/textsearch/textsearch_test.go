@@ -60,6 +60,9 @@ func TestSnippet(t *testing.T) {
 	if got := render(Snippet("clé courte", Words("cle"), 60)); got != "[clé] courte" {
 		t.Errorf("Snippet() = %q", got)
 	}
+	if got := render(Snippet("Du **code** en C# ici", Words("c#"), 60)); got != "Du **code** en [C#] ici" {
+		t.Errorf("Snippet() = %q", got)
+	}
 	if got := Snippet("rien", Words("cle"), 60); got != nil {
 		t.Errorf("Snippet() = %v", got)
 	}

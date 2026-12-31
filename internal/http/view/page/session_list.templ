@@ -52,13 +52,16 @@ templ SessionList(projectSlug string, sessions []SessionEntry) {
 	}
 }
 
-// SessionResults est la liste des sessions répondant à une recherche.
-templ SessionResults(projectSlug string, sessions []SessionEntry) {
+// SessionResults est la liste des sessions répondant à une recherche ; more
+// indique que d'autres y répondent aussi.
+templ SessionResults(projectSlug string, sessions []SessionEntry, more bool) {
 	<div class="edc-rail__group" role="status">
-		switch len(sessions) {
-			case 0:
+		switch {
+			case more:
+				{ i18n.T(ctx, "chat.search_more", "Count", strconv.Itoa(len(sessions))) }
+			case len(sessions) == 0:
 				{ i18n.T(ctx, "chat.search_none") }
-			case 1:
+			case len(sessions) == 1:
 				{ i18n.T(ctx, "chat.search_one") }
 			default:
 				{ i18n.T(ctx, "chat.search_many", "Count", strconv.Itoa(len(sessions))) }
@@ -80,7 +83,7 @@ templ sessionItem(projectSlug string, s SessionEntry) {
 		>
 			<div class="edc-session-item__row">
 				if len(s.Highlight) > 0 {
-					<span class="edc-session-item__title" title={ s.Title }>
+					<span id={ "session-rail-title-" + s.ID } class="edc-session-item__title" title={ s.Title }>
 						@segments(s.Highlight)
 					</span>
 				} else {

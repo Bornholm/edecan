@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -117,10 +118,14 @@ func BenchmarkSearch(b *testing.B) {
 			}
 		}
 	}
-	b.ResetTimer()
-	for b.Loop() {
-		if got, err := sessions.SearchByUserAndProject(ctx, 1, "p", []string{"aiguille"}, 50); err != nil || len(got) != 10 {
-			b.Fatal(len(got), err)
-		}
+	for _, query := range []string{"aiguille", "aiguille une reponse detaillee avec des accents"} {
+		words := textsearch.Words(query)
+		b.Run(strconv.Itoa(len(words)), func(b *testing.B) {
+			for b.Loop() {
+				if got, err := sessions.SearchByUserAndProject(ctx, 1, "p", words, 50); err != nil || len(got) != 10 {
+					b.Fatal(len(got), err)
+				}
+			}
+		})
 	}
 }

@@ -62,6 +62,7 @@
   "chat.search_none": "No conversation found",
   "chat.search_one": "1 conversation found",
   "chat.search_many": "{{.Count}} conversations found",
+  "chat.search_more": "More than {{.Count}} conversations: refine your search",
   "chat.group_today": "Today",
   "chat.group_week": "Last 7 days",
   "chat.group_older": "Older",

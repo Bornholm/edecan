@@ -36,7 +36,7 @@ func (h *Handlers) SearchSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	matches, err := h.ChatService.SearchSessions(ctx, project.ID, user.ID, words)
+	matches, more, err := h.ChatService.SearchSessions(ctx, project.ID, user.ID, words)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
@@ -49,5 +49,5 @@ func (h *Handlers) SearchSessions(w http.ResponseWriter, r *http.Request) {
 		entry.Snippet = textsearch.Snippet(m.Message, words, snippetLength)
 		entries = append(entries, entry)
 	}
-	render(w, r, page.SessionResults(slug, entries))
+	render(w, r, page.SessionResults(slug, entries, more))
 }

@@ -113,14 +113,11 @@ var markup = strings.NewReplacer("*", "", "`", "", "#", "", "|", " ")
 // Snippet extrait de text environ length caractères autour du premier mot trouvé,
 // et y repère tous les mots. Retourne nil si aucun n'y figure.
 func Snippet(text string, words []string, length int) []Segment {
-	text = strings.Join(strings.Fields(markup.Replace(text)), " ")
-	folded, offsets := fold(text, true)
-
-	first := -1
-	for _, word := range words {
-		if i := strings.Index(folded, word); i >= 0 && (first < 0 || i < first) {
-			first = i
-		}
+	raw := text
+	text, first := findFirst(markup.Replace(raw), words)
+	if first < 0 {
+		// Le mot cherché contient peut-être l'un des signes retirés (« c# »).
+		text, first = findFirst(raw, words)
 	}
 	if first < 0 {
 		return nil
@@ -128,7 +125,7 @@ func Snippet(text string, words []string, length int) []Segment {
 
 	// Un quart de l'extrait avant le mot, le reste après.
 	runes := []rune(text)
-	at := utf8.RuneCountInString(text[:offsets[first]])
+	at := utf8.RuneCountInString(text[:first])
 	from := max(0, min(at-length/4, len(runes)-length))
 	to := min(from+length, len(runes))
 	if from > 0 {
@@ -149,6 +146,23 @@ func Snippet(text string, words []string, length int) []Segment {
 		segments = append(segments, Segment{Text: "…"})
 	}
 	return segments
+}
+
+// findFirst ramène text à une ligne et y cherche le premier des mots, dont il
+// retourne la position, ou -1.
+func findFirst(text string, words []string) (string, int) {
+	text = strings.Join(strings.Fields(text), " ")
+	folded, offsets := fold(text, true)
+	first := -1
+	for _, word := range words {
+		if i := strings.Index(folded, word); i >= 0 && (first < 0 || i < first) {
+			first = i
+		}
+	}
+	if first < 0 {
+		return text, -1
+	}
+	return text, offsets[first]
 }
 
 // Highlight découpe text en segments, ceux qui répondent à l'un des mots étant
