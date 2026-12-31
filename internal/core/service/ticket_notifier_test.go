@@ -245,8 +245,20 @@ func TestNotifierOwnClosureDuringCheck(t *testing.T) {
 // Un relevé commencé pendant l'appel à la forge lit le ticket encore ouvert : il
 // peut n'enregistrer ce qu'il a lu qu'une fois la clôture terminée, ou avant.
 func TestNotifierCheckDuringOwnClosure(t *testing.T) {
-	for _, late := range []bool{true, false} {
+	for _, tc := range []struct{ late, untracked bool }{{true, false}, {false, false}, {true, true}, {false, true}} {
+		late := tc.late
 		b := newNotifierBench(t)
+		if tc.untracked {
+			m, err := b.mappings.FindByRef(context.Background(), "f", "7")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := b.mappings.SaveFollowUp(context.Background(), m.ID, 0, model.TicketFollowUp{}); err != nil {
+				t.Fatal(err)
+			}
+			b.forge.comment("1", "Sacha", "Ancienne réponse")
+		}
+		b.mail.sent = nil
 		read, saved, closed := make(chan struct{}), make(chan struct{}), make(chan struct{})
 		b.forge.onGet = func() {
 			close(read)
@@ -269,9 +281,34 @@ func TestNotifierCheckDuringOwnClosure(t *testing.T) {
 		}
 		close(closed)
 		<-saved
-		if got := b.check(); len(got) != 0 {
-			t.Errorf("enregistrement tardif %v : le demandeur est prévenu de sa propre clôture : %+v", late, got)
+		if got := append(b.mail.sent, b.check()...); len(got) != 0 {
+			t.Errorf("%+v : courriels inattendus : %+v", tc, got)
 		}
+	}
+}
+
+// Un ticket clos par son demandeur avant tout relevé reste muet, et le suivi
+// reprend ensuite normalement.
+func TestNotifierOwnClosureUntracked(t *testing.T) {
+	b := newNotifierBench(t)
+	ctx := context.Background()
+	m, err := b.mappings.FindByRef(ctx, "f", "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.mappings.SaveFollowUp(ctx, m.ID, 0, model.TicketFollowUp{}); err != nil {
+		t.Fatal(err)
+	}
+	b.forge.comment("1", "Sacha", "Ancienne réponse")
+	if err := b.tickets.SetStatus(ctx, "p", b.requester, model.RoleUser, "7", model.TicketStatusClosed); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.check(); len(got) != 0 {
+		t.Fatalf("courriels = %+v", got)
+	}
+	b.forge.comment("2", "Sacha", "Nouvelle réponse")
+	if got := b.check(); len(got) != 1 || len(got[0].Replies) != 1 || got[0].Closed {
+		t.Fatalf("courriels = %+v", got)
 	}
 }
 

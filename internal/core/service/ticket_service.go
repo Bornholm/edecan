@@ -269,10 +269,10 @@ func (s *TicketService) SetStatus(ctx context.Context, projectID model.ProjectID
 	if err != nil {
 		return err
 	}
-	previous := mapping.FollowUp.Status
-	if mapping.RequesterID != requester.ID || previous == "" {
+	if mapping.RequesterID != requester.ID {
 		return backend.SetStatus(ctx, ref, status)
 	}
+	previous := mapping.FollowUp.Status
 
 	// Le demandeur n'a pas à être prévenu de ce qu'il fait lui-même. Noté avant
 	// l'appel au backend : fait après, un relevé intercalé verrait un

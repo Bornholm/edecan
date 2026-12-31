@@ -161,7 +161,8 @@ func (n *TicketNotifier) checkTicket(ctx context.Context, backend port.TicketBac
 	if err != nil || current == nil {
 		return err
 	}
-	if current.FollowUp.Status != "" {
+	// Sans suivi au début du relevé, tout le ticket paraîtrait nouveau.
+	if m.FollowUp.Status != "" {
 		if err := n.notify(ctx, current, ticket); err != nil {
 			return err
 		}
