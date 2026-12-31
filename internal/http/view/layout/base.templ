@@ -42,8 +42,14 @@ templ Base(title string) {
 			// Préchargée car le navigateur ne la découvrirait qu'après avoir lu la
 			// feuille de styles : un aller-retour de plus avant le texte définitif.
 			// Les autres (code, latin étendu) ne servent pas à toutes les pages.
-			<link rel="preload" href={ static.URL("fonts/figtree-latin.woff2") } as="font" type="font/woff2" crossorigin/>
+			// Un thème apporte en général sa propre police.
+			if static.ThemeStylesheet() == "" {
+				<link rel="preload" href={ static.URL("fonts/figtree-latin.woff2") } as="font" type="font/woff2" crossorigin/>
+			}
 			<link rel="stylesheet" href={ static.URL("css/styles.css") }/>
+			if theme := static.ThemeStylesheet(); theme != "" {
+				<link rel="stylesheet" href={ theme }/>
+			}
 			// `defer` conserve l'ordre d'exécution (htmx, puis son extension, puis
 			// app.js) sans bloquer l'affichage de la page. htmx n'initialise le
 			// document qu'à DOMContentLoaded, donc une fois l'extension enregistrée.

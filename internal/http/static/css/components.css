@@ -59,7 +59,7 @@
 
 .edc-btn--primary {
   background: var(--color-primary);
-  color: #fff;
+  color: var(--fg-on-primary);
   box-shadow: var(--shadow-sm);
 }
 .edc-btn--primary:not([disabled]):hover {
@@ -479,7 +479,7 @@
 }
 .edc-message--user .edc-message__bubble {
   background: var(--color-primary);
-  color: #fff;
+  color: var(--fg-on-primary);
   border: none;
   border-radius: var(--radius-lg) var(--radius-md) var(--radius-md)
     var(--radius-lg);
@@ -850,6 +850,7 @@
 }
 .edc-prose pre {
   background: var(--bg-code);
+  color: var(--fg-1);
   border: 1px solid var(--border-code);
   border-radius: var(--radius-md);
   padding: 10px 12px;
@@ -863,6 +864,11 @@
   color: var(--fg-code);
 }
 .edc-prose pre code {
+  color: inherit;
+}
+/* Sur le fond de la bulle utilisateur, les couleurs prévues pour les surfaces
+   seraient illisibles. */
+.edc-message--user .edc-message__bubble :is(a, :not(pre) > code) {
   color: inherit;
 }
 
@@ -1042,7 +1048,22 @@ a.edc-ticket-card:hover {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  color: #fff;
+  color: var(--fg-on-primary);
+}
+/* Logo d'un thème : montré tel quel, sans le fond du pictogramme par défaut. */
+.edc-rail__logo--theme,
+.edc-login__logo.edc-login__logo--theme {
+  width: auto;
+  background: none;
+  border-radius: 0;
+}
+.edc-rail__logo--theme img,
+.edc-login__logo--theme img {
+  display: block;
+  height: 100%;
+  width: auto;
+  max-width: 160px;
+  object-fit: contain;
 }
 .edc-rail__name {
   font-size: var(--text-md);
@@ -1201,7 +1222,7 @@ html[data-theme="light"] .edc-theme-icon--moon {
 }
 .edc-rail__navitem--active .edc-rail__navitem-badge {
   background: var(--color-primary);
-  color: #fff;
+  color: var(--fg-on-primary);
 }
 .edc-rail__list {
   flex: 1;
@@ -1572,7 +1593,7 @@ html[data-theme="light"] .edc-theme-icon--moon {
   height: 33px;
   border-radius: var(--radius-md);
   background: var(--color-primary);
-  color: #fff;
+  color: var(--fg-on-primary);
   border: none;
   cursor: pointer;
   display: flex;
@@ -1847,7 +1868,10 @@ html[data-theme="light"] .edc-theme-icon--moon {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
+  color: var(--fg-on-primary);
+}
+.edc-login__logo--theme img {
+  max-width: 240px;
 }
 .edc-login__name {
   font-size: var(--text-xl);
@@ -2102,16 +2126,19 @@ html[data-theme="light"] .edc-theme-icon--moon {
   font-size: 9px;
   font-weight: 700;
   flex-shrink: 0;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-default);
+  color: var(--fg-2);
 }
 .edc-ticket-comment__avatar--user {
-  background: rgba(99, 102, 241, 0.13);
-  border: 1px solid rgba(99, 102, 241, 0.33);
-  color: #6366f1;
+  background: var(--role-user-bg);
+  border: 1px solid var(--color-primary-border);
+  color: var(--role-user-text);
 }
 .edc-ticket-comment__avatar--support {
-  background: rgba(14, 165, 233, 0.13);
-  border: 1px solid rgba(14, 165, 233, 0.33);
-  color: #0ea5e9;
+  background: var(--role-support-bg);
+  border: 1px solid var(--color-info-border);
+  color: var(--role-support-text);
 }
 .edc-ticket-comment__col {
   flex: 1;
@@ -2251,7 +2278,7 @@ html[data-theme="light"] .edc-theme-icon--moon {
   padding: 11px 22px;
   border-radius: var(--radius-md);
   background: var(--color-primary);
-  color: #fff;
+  color: var(--fg-on-primary);
   border: none;
   cursor: pointer;
   font-size: var(--text-base);
@@ -2427,7 +2454,7 @@ html[data-theme="light"] .edc-theme-icon--moon {
 .edc-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--bg-scrim);
   z-index: 200;
   display: flex;
   align-items: center;
@@ -2837,7 +2864,7 @@ html[data-theme="light"] .edc-theme-icon--moon {
     position: fixed;
     inset: 0;
     z-index: 150;
-    background: rgba(0, 0, 0, 0.55);
+    background: var(--bg-scrim);
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--transition-base);

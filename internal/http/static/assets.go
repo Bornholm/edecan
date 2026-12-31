@@ -49,25 +49,33 @@ func mustLoad(fsys fs.FS) map[string]*asset {
 
 func load(fsys fs.FS) (map[string]*asset, error) {
 	loaded := map[string]*asset{}
+	if err := addFiles(loaded, fsys, "", func(string) bool { return true }); err != nil {
+		return nil, err
+	}
+	if err := bundle(stylesheet, loaded); err != nil {
+		return nil, err
+	}
+	return loaded, nil
+}
+
+// addFiles ajoute à loaded les fichiers de fsys que keep retient, sous le
+// préfixe prefix.
+func addFiles(loaded map[string]*asset, fsys fs.FS, prefix string, keep func(name string) bool) error {
 	err := fs.WalkDir(fsys, ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
+		if err != nil || entry.IsDir() || !keep(name) {
 			return err
 		}
 		raw, err := fs.ReadFile(fsys, name)
 		if err != nil {
 			return err
 		}
-		loaded[name], err = newAsset(name, raw)
+		loaded[prefix+name], err = newAsset(name, raw)
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("lecture: %w", err)
+		return fmt.Errorf("lecture: %w", err)
 	}
-
-	if err := bundle(stylesheet, loaded); err != nil {
-		return nil, err
-	}
-	return loaded, nil
+	return nil
 }
 
 func newAsset(name string, raw []byte) (*asset, error) {
@@ -101,17 +109,28 @@ func newAsset(name string, raw []byte) (*asset, error) {
 // image de conteneur à l'autre, et un type absent ferait refuser une police ou
 // une feuille de styles par le navigateur.
 func contentType(name string) string {
-	switch path.Ext(name) {
+	ext := strings.ToLower(path.Ext(name))
+	switch ext {
 	case ".css":
 		return "text/css; charset=utf-8"
 	case ".js":
 		return "text/javascript; charset=utf-8"
 	case ".woff2":
 		return "font/woff2"
+	case ".woff":
+		return "font/woff"
+	case ".ttf":
+		return "font/ttf"
+	case ".otf":
+		return "font/otf"
+	case ".svg":
+		return "image/svg+xml"
+	case ".webp":
+		return "image/webp"
 	case ".txt":
 		return "text/plain; charset=utf-8"
 	}
-	if t := mime.TypeByExtension(path.Ext(name)); t != "" {
+	if t := mime.TypeByExtension(ext); t != "" {
 		return t
 	}
 	return "application/octet-stream"
@@ -120,7 +139,8 @@ func contentType(name string) string {
 var (
 	// importRule reconnaît un `@import` placé en tête de feuille, dans toutes les
 	// écritures du CSS, hors conditions (`layer`, `media`…).
-	importRule = regexp.MustCompile(`(?i)^\s*@import\s*(?:url\(\s*)?['"]?([^'")\s;]+)['"]?\s*\)?\s*;`)
+	importRule  = regexp.MustCompile(`(?i)^\s*@import\s*(?:url\(\s*)?['"]?([^'")\s;]+)['"]?\s*\)?\s*;`)
+	charsetRule = regexp.MustCompile(`(?i)^@charset\s+"utf-8"\s*;`)
 	// strayImport reconnaît tous les autres, une fois les chaînes effacées.
 	strayImport = regexp.MustCompile(`(?i)(?:^|[;{}])\s*(@import[^;]*)`)
 	cssString   = regexp.MustCompile(`(?s)"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'`)
@@ -174,13 +194,15 @@ func bundle(name string, loaded map[string]*asset) error {
 }
 
 // stylesheetSource retourne la feuille name sans ses commentaires : ce qui y est
-// cité n'a ni à exister, ni à être assemblé.
+// cité n'a ni à exister, ni à être assemblé. Son `@charset` disparaît aussi : il
+// n'a de sens qu'au tout début, et l'encodage est annoncé par la réponse.
 func stylesheetSource(name string, loaded map[string]*asset) ([]byte, error) {
 	sheet, ok := loaded[name]
 	if !ok {
 		return nil, fmt.Errorf("feuille de styles %s introuvable", name)
 	}
-	return cssComment.ReplaceAll(bytes.TrimPrefix(sheet.raw, []byte("\ufeff")), nil), nil
+	source := bytes.TrimPrefix(sheet.raw, []byte("\ufeff"))
+	return cssComment.ReplaceAll(charsetRule.ReplaceAll(source, nil), nil), nil
 }
 
 var (
@@ -199,7 +221,7 @@ func versionURLs(name string, source []byte, loaded map[string]*asset) ([]byte, 
 	// Effacées à longueur égale, pour citer la règle fautive telle qu'écrite.
 	unquoted := cssString.ReplaceAllFunc(source, func(s []byte) []byte { return bytes.Repeat([]byte{'_'}, len(s)) })
 	if stray := strayImport.FindSubmatchIndex(unquoted); stray != nil {
-		return nil, fmt.Errorf("%s: %.100s n'est pas pris en charge (attendu : @import './autre.css'; en tête de la feuille principale)", name, bytes.TrimSpace(source[stray[2]:stray[3]]))
+		return nil, fmt.Errorf("%s: %.100s n'est pas pris en charge (attendu : @import './autre.css'; sans condition, avant toute autre règle de la feuille principale)", name, bytes.TrimSpace(source[stray[2]:stray[3]]))
 	}
 	var failure error
 	out := cssURL.ReplaceAllFunc(source, func(match []byte) []byte {

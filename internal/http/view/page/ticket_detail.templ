@@ -38,9 +38,8 @@ func commentRoleLabel(ctx context.Context, role model.Role) string {
 }
 
 // commentAvatarClass colore l'avatar d'un commentaire par rôle (indigo User,
-// bleu Support — cf. maquette), et non par hash de nom comme les autres
-// avatars : faute de rôle connu (commentaire ajouté hors edecán), on retombe
-// sur la classe neutre et une couleur dérivée du nom.
+// bleu Support — cf. maquette). Il reste neutre faute de rôle connu : commentaire
+// ajouté hors edecán.
 func commentAvatarClass(role model.Role) string {
 	switch role {
 	case model.RoleUser:
@@ -65,18 +64,6 @@ func ticketBadgeVariant(status model.TicketStatus) component.BadgeVariant {
 		return component.BadgeClosed
 	}
 	return component.BadgeOpen
-}
-
-var ticketCommentAvatarColors = []string{"#6366F1", "#8B5CF6", "#06B6D4", "#10B981", "#F59E0B"}
-
-// ticketCommentAvatarColor dérive une couleur stable à partir du nom — pas
-// d'illustration décorative, seuls les avatars portent de la couleur
-// (SPEC §VISUAL FOUNDATIONS : Images & illustrations).
-func ticketCommentAvatarColor(name string) string {
-	if name == "" {
-		return ticketCommentAvatarColors[0]
-	}
-	return ticketCommentAvatarColors[int(name[0])%len(ticketCommentAvatarColors)]
 }
 
 func ticketCommentInitials(name string) string {
@@ -236,9 +223,6 @@ templ TicketDetail(props TicketDetailProps) {
 				<div class="edc-ticket-comment">
 					<div
 						class={ commentAvatarClass(c.Role) }
-						if c.Role == "" {
-							style={ "background:" + ticketCommentAvatarColor(c.Author) + "22;border:1px solid " + ticketCommentAvatarColor(c.Author) + "44;color:" + ticketCommentAvatarColor(c.Author) }
-						}
 					>
 						{ ticketCommentInitials(c.Author) }
 					</div>

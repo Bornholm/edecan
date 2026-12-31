@@ -31,11 +31,7 @@ templ Login(props LoginProps) {
 		<div class="edc-login">
 			<div class="edc-login__card">
 				<div class="edc-login__brand">
-					<span class="edc-login__logo">
-						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-							<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"></path>
-						</svg>
-					</span>
+					@layout.BrandLogo("edc-login__logo", 20)
 					<span class="edc-login__name">{ layout.BrandTitle }</span>
 				</div>
 				<p class="edc-login__subtitle">{ i18n.T(ctx, "login.subtitle") }</p>

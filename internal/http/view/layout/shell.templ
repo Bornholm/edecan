@@ -3,6 +3,7 @@ package layout
 import (
 	"strconv"
 
+	"edecan/internal/http/static"
 	"edecan/internal/i18n"
 )
 
@@ -107,11 +108,7 @@ templ Shell(props ShellProps) {
 			<aside class="edc-rail" id="edc-rail">
 				<div class="edc-rail__top">
 					<a class="edc-rail__brand" href="/">
-						<span class="edc-rail__logo">
-							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-								<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"></path>
-							</svg>
-						</span>
+						@BrandLogo("edc-rail__logo", 14)
 						<span class="edc-rail__name">{ BrandTitle }</span>
 					</a>
 					<button type="button" class="edc-rail__theme-toggle" onclick="edcToggleTheme()" aria-label={ i18n.T(ctx, "common.toggle_theme") }>
@@ -227,5 +224,22 @@ templ Shell(props ShellProps) {
 			</div>
 			<div id="modal-root"></div>
 		</div>
+	}
+}
+
+// BrandLogo est le logo du thème ou, à défaut, le pictogramme d'edecán, de
+// iconSize pixels de côté. class est la classe de bloc de son conteneur.
+templ BrandLogo(class string, iconSize int) {
+	if logo := static.ThemeLogo(); logo != "" {
+		<span class={ class, class + "--theme" }>
+			// Le nom de l'enseigne suit toujours : le logo est décoratif.
+			<img src={ logo } alt=""/>
+		</span>
+	} else {
+		<span class={ class }>
+			<svg width={ strconv.Itoa(iconSize) } height={ strconv.Itoa(iconSize) } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"></path>
+			</svg>
+		</span>
 	}
 }

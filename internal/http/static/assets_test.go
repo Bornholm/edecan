@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -120,6 +122,76 @@ func TestStylesheetIsSelfContained(t *testing.T) {
 	}
 }
 
+// colorNames sont les couleurs nommées du CSS.
+var colorNames = strings.Fields(`aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet
+	brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan
+	darkblue darkcyan darkgoldenrod darkgr[ae]y darkgreen darkkhaki darkmagenta darkolivegreen
+	darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategr[ae]y
+	darkturquoise darkviolet deeppink deepskyblue dimgr[ae]y dodgerblue firebrick floralwhite
+	forestgreen fuchsia gainsboro ghostwhite gold goldenrod gr[ae]y green greenyellow honeydew
+	hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue
+	lightcoral lightcyan lightgoldenrodyellow lightgr[ae]y lightgreen lightpink lightsalmon
+	lightseagreen lightskyblue lightslategr[ae]y lightsteelblue lightyellow lime limegreen linen
+	magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen
+	mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream
+	mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid
+	palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum
+	powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen
+	seashell sienna silver skyblue slateblue slategr[ae]y snow springgreen steelblue tan teal
+	thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen`)
+
+// Une couleur écrite en dur dans un composant échapperait aux thèmes.
+func TestComponentsUseColorTokens(t *testing.T) {
+	value := regexp.MustCompile(`(?i)[:\s,(](?:#[0-9a-f]{3,8}\b|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(|(?:` +
+		strings.Join(colorNames, "|") + `)\s*(?:[;,)!]|$))`)
+	// Les déclarations seulement : un sélecteur peut ressembler à une couleur.
+	block := regexp.MustCompile(`\{([^{}]*)\}`)
+	hardcoded := func(css string) string {
+		for _, declarations := range block.FindAllStringSubmatch(css, -1) {
+			if found := value.FindString(declarations[1]); found != "" {
+				return found
+			}
+		}
+		return ""
+	}
+	for sample, want := range map[string]bool{
+		"a{color: White;}": true, "a{color:#fff}": true, "a{color:#ABC!important;}": true, "a{color:oklch(50% 0 0)}": true,
+		"a{border:1px solid black;}": true, "a{color:color-mix(in srgb, var(--a), var(--b))}": true, "a{fill:rebeccapurple}": true,
+		"a{white-space:nowrap;color:var(--fg-1);background:transparent}": false, "#edc-content{color:inherit}": false,
+		"#edc a{color:inherit}": false, "p #abc, #def {color:inherit}": false, "a{border-color:#fff #000}": true, "a{background:#abc url(x.png) no-repeat}": true,
+	} {
+		if got := hardcoded(sample); (got != "") != want {
+			t.Errorf("motif sur %q : %q", sample, got)
+		}
+	}
+	// Les jetons, seuls à définir des couleurs, sont dans css/tokens.
+	sheets, err := fs.Glob(files, "css/*.css")
+	if err != nil || len(sheets) == 0 {
+		t.Fatal(sheets, err)
+	}
+	for _, sheet := range sheets {
+		raw, err := files.ReadFile(sheet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if color := hardcoded(string(cssComment.ReplaceAll(raw, nil))); color != "" {
+			t.Errorf("couleur en dur dans %s : %s", sheet, color)
+		}
+	}
+}
+
+func TestContentType(t *testing.T) {
+	for name, want := range map[string]string{
+		"a.woff2": "font/woff2", "a.woff": "font/woff", "a.ttf": "font/ttf", "a.otf": "font/otf",
+		"Logo.SVG": "image/svg+xml", "a.PNG": "image/png", "a.jpg": "image/jpeg", "a.jpeg": "image/jpeg", "a.webp": "image/webp",
+		"a.css": "text/css; charset=utf-8", "a.inconnu": "application/octet-stream",
+	} {
+		if got := contentType(name); got != want {
+			t.Errorf("contentType(%q) = %q, attendu %q", name, got, want)
+		}
+	}
+}
+
 func TestLoadRejectsBrokenStylesheet(t *testing.T) {
 	tests := map[string]fstest.MapFS{
 		"import absent": {"css/styles.css": {Data: []byte("@import './absent.css';\n")}},
@@ -172,7 +244,7 @@ func TestLoadVersionsURLs(t *testing.T) {
 func TestLoadImportSpellings(t *testing.T) {
 	for _, rule := range []string{
 		`@import './a.css';`, `@import "./a.css";`, `@import 'a.css';`, `  @IMPORT  "a.css" ;`, `@import url(a.css);`, `@import url( "./a.css" );`,
-		"\ufeff@import './a.css';", "/* @import './absent.css'; */\r\n@import './a.css';\r\n",
+		"\ufeff@import './a.css';", `@charset "UTF-8"; @import './a.css';`, "/* @import './absent.css'; */\r\n@import './a.css';\r\n",
 	} {
 		loaded, err := load(fstest.MapFS{
 			"css/styles.css": {Data: []byte(rule + `b{content:"x\";@import y"}i{content:'{@import'}`)},
