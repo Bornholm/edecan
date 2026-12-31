@@ -175,14 +175,14 @@ func TestLoadImportSpellings(t *testing.T) {
 		"\ufeff@import './a.css';", "/* @import './absent.css'; */\r\n@import './a.css';\r\n",
 	} {
 		loaded, err := load(fstest.MapFS{
-			"css/styles.css": {Data: []byte(rule + `b{content:"@import"}`)},
+			"css/styles.css": {Data: []byte(rule + `b{content:"x\";@import y"}i{content:'{@import'}`)},
 			"css/a.css":      {Data: []byte("/* sans @import */a{}")},
 		})
 		if err != nil {
 			t.Errorf("%q : %v", rule, err)
 			continue
 		}
-		if got := string(loaded[stylesheet].raw); got != "a{}\nb{content:\"@import\"}" {
+		if got := string(loaded[stylesheet].raw); got != "a{}\n"+`b{content:"x\";@import y"}i{content:'{@import'}` {
 			t.Errorf("%q : feuille = %q", rule, got)
 		}
 	}

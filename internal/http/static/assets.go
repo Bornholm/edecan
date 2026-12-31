@@ -121,8 +121,9 @@ var (
 	// importRule reconnaît un `@import` placé en tête de feuille, dans toutes les
 	// écritures du CSS, hors conditions (`layer`, `media`…).
 	importRule = regexp.MustCompile(`(?i)^\s*@import\s*(?:url\(\s*)?['"]?([^'")\s;]+)['"]?\s*\)?\s*;`)
-	// strayImport reconnaît tous les autres, mais pas le mot dans une chaîne.
+	// strayImport reconnaît tous les autres, une fois les chaînes effacées.
 	strayImport = regexp.MustCompile(`(?i)(?:^|[;{}])\s*(@import[^;]*)`)
+	cssString   = regexp.MustCompile(`(?s)"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'`)
 )
 
 // bundle remplace dans loaded la feuille name par sa version assemblée : ses
@@ -195,8 +196,10 @@ var (
 // relatives à cette feuille, dont le contenu va être déplacé dans une autre ; et
 // sans version, chaque page revaliderait le fichier auprès du serveur.
 func versionURLs(name string, source []byte, loaded map[string]*asset) ([]byte, error) {
-	if stray := strayImport.FindSubmatch(source); stray != nil {
-		return nil, fmt.Errorf("%s: %.100s n'est pas pris en charge (attendu : @import './autre.css'; en tête de la feuille principale)", name, bytes.TrimSpace(stray[1]))
+	// Effacées à longueur égale, pour citer la règle fautive telle qu'écrite.
+	unquoted := cssString.ReplaceAllFunc(source, func(s []byte) []byte { return bytes.Repeat([]byte{'_'}, len(s)) })
+	if stray := strayImport.FindSubmatchIndex(unquoted); stray != nil {
+		return nil, fmt.Errorf("%s: %.100s n'est pas pris en charge (attendu : @import './autre.css'; en tête de la feuille principale)", name, bytes.TrimSpace(source[stray[2]:stray[3]]))
 	}
 	var failure error
 	out := cssURL.ReplaceAllFunc(source, func(match []byte) []byte {
