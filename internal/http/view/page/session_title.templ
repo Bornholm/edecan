@@ -1,0 +1,126 @@
+package page
+
+import (
+	"edecan/internal/http/view/layout"
+	"edecan/internal/i18n"
+)
+
+// titleOrNumber nomme une session par son titre, à défaut par son numéro.
+templ titleOrNumber(sessionID, title string) {
+	if title != "" {
+		{ title }
+	} else {
+		{ i18n.T(ctx, "chat.session_number", "ID", sessionID) }
+	}
+}
+
+// sessionRailTitle est le titre d'une session dans la liste du rail. Son
+// identifiant permet de le remplacer sans recharger la page (oob).
+templ sessionRailTitle(sessionID, title string, oob bool) {
+	<span
+		id={ "session-rail-title-" + sessionID }
+		class="edc-session-item__title"
+		title={ title }
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		@titleOrNumber(sessionID, title)
+	</span>
+}
+
+// SessionTitle est le titre de la conversation ouverte, avec son action de
+// renommage.
+templ SessionTitle(projectSlug, sessionID, title string) {
+	@sessionTitle(projectSlug, sessionID, title, false)
+}
+
+templ sessionTitle(projectSlug, sessionID, title string, oob bool) {
+	<div
+		id="session-title"
+		class="edc-chat-header__title-row"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		<h1 class="edc-chat-header__title">
+			@titleOrNumber(sessionID, title)
+		</h1>
+		<button
+			type="button"
+			class="edc-chat-header__rename"
+			aria-label={ i18n.T(ctx, "chat.rename") }
+			title={ i18n.T(ctx, "chat.rename") }
+			hx-get={ sessionHref(projectSlug, sessionID) + "/title/edit" }
+			hx-target="#session-title"
+			hx-swap="outerHTML"
+		>
+			<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="M4 20l1-4L16.500 4.500l3 3L8 19zM14 7l3 3"></path>
+			</svg>
+		</button>
+	</div>
+}
+
+// SessionTitleEditor remplace le titre par sa zone de saisie. Échap abandonne
+// (cf. app.js, module editor).
+templ SessionTitleEditor(projectSlug, sessionID, title string) {
+	<form
+		id="session-title"
+		class="edc-chat-header__title-row"
+		hx-post={ sessionHref(projectSlug, sessionID) + "/title" }
+		hx-swap="none"
+		data-edc-title-editor
+	>
+		<input
+			class="edc-input edc-chat-header__title-input"
+			type="text"
+			name="title"
+			value={ title }
+			maxlength="120"
+			required
+			aria-label={ i18n.T(ctx, "chat.rename_label") }
+			data-edc-autofocus
+		/>
+		<button type="submit" class="edc-btn edc-btn--primary-subtle edc-btn--sm">{ i18n.T(ctx, "chat.rename_submit") }</button>
+		<button
+			type="button"
+			class="edc-btn edc-btn--secondary edc-btn--sm"
+			hx-get={ sessionHref(projectSlug, sessionID) + "/title" }
+			hx-target="#session-title"
+			hx-swap="outerHTML"
+			data-edc-cancel
+		>
+			{ i18n.T(ctx, "common.cancel") }
+		</button>
+	</form>
+}
+
+// SessionTitleUpdate propage un nouveau titre partout où il est affiché : la
+// liste, la tête de conversation et l'onglet. Tout passe par des remplacements
+// hors cible, l'élément à l'origine de la requête pouvant être l'un d'eux.
+templ SessionTitleUpdate(projectSlug, sessionID, title string) {
+	<title>{ title } · { layout.BrandTitle }</title>
+	@sessionTitle(projectSlug, sessionID, title, true)
+	@sessionRailTitle(sessionID, title, true)
+	<div id="session-auto-title" hx-swap-oob="delete"></div>
+}
+
+// autoTitle demande à l'agent de titrer la conversation dès qu'elle contient une
+// réponse : à l'ouverture de la page si elle en contient déjà une (answered),
+// sinon à la fin de chaque génération. L'élément disparaît une fois le titre
+// obtenu (cf. SessionTitleUpdate) ; en cas d'échec il reste, et la prochaine
+// réponse vaut nouvelle tentative.
+templ autoTitle(projectSlug, sessionID string, answered bool) {
+	<div
+		id="session-auto-title"
+		hidden
+		hx-post={ sessionHref(projectSlug, sessionID) + "/title/auto" }
+		if answered {
+			hx-trigger="load, htmx:sseClose from:body"
+		} else {
+			hx-trigger="htmx:sseClose from:body"
+		}
+		hx-swap="none"
+	></div>
+}

@@ -20,7 +20,11 @@ func NewSessionRepository(db *gorm.DB) port.SessionRepository {
 
 func (r *sessionRepository) Save(ctx context.Context, s *model.Session) error {
 	row := sessionToRow(*s)
-	if err := r.db.WithContext(ctx).Save(&row).Error; err != nil {
+	query := r.db.WithContext(ctx)
+	if row.ID != 0 {
+		query = query.Omit("Title")
+	}
+	if err := query.Save(&row).Error; err != nil {
 		return fmt.Errorf("sauvegarde session: %w", err)
 	}
 	s.ID = model.SessionID(row.ID)
@@ -57,7 +61,67 @@ func (r *sessionRepository) ListByUserAndProject(ctx context.Context, u model.Us
 		s := sessionFromRow(row)
 		sessions = append(sessions, &s)
 	}
+	if err := r.fillExcerpts(ctx, u, p, sessions); err != nil {
+		return nil, err
+	}
 	return sessions, nil
+}
+
+// excerptLength borne l'extrait lu en base : de quoi remplir une ligne de la
+// liste, sans rapatrier des messages entiers.
+const excerptLength = 200
+
+// fillExcerpts renseigne Excerpt sur les sessions sans titre, en une seule
+// requête, filtrée elle aussi par utilisateur.
+func (r *sessionRepository) fillExcerpts(ctx context.Context, u model.UserID, p model.ProjectID, sessions []*model.Session) error {
+	untitled := make(map[model.SessionID]*model.Session)
+	for _, s := range sessions {
+		if s.Title == "" {
+			untitled[s.ID] = s
+		}
+	}
+	if len(untitled) == 0 {
+		return nil
+	}
+
+	var rows []struct {
+		SessionID uint
+		Excerpt   string
+	}
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT m.session_id, substr(m.content, 1, ?) AS excerpt
+		FROM messages m
+		WHERE m.id IN (
+			SELECT MIN(f.id)
+			FROM messages f
+			JOIN sessions s ON s.id = f.session_id
+			WHERE s.user_id = ? AND s.project_id = ? AND s.title = ''
+				AND f.role = ? AND f.content <> ''
+			GROUP BY f.session_id
+		)`, excerptLength, uint(u), string(p), string(model.MessageRoleUser)).Scan(&rows).Error
+	if err != nil {
+		return fmt.Errorf("lecture des extraits de sessions: %w", err)
+	}
+	for _, row := range rows {
+		if s, ok := untitled[model.SessionID(row.SessionID)]; ok {
+			s.Excerpt = model.NormalizeSessionTitle(row.Excerpt)
+		}
+	}
+	return nil
+}
+
+// SetTitle utilise UpdateColumn, qui laisse updated_at inchangé : titrer une
+// conversation n'est pas une activité et ne doit pas la remonter dans la liste.
+func (r *sessionRepository) SetTitle(ctx context.Context, id model.SessionID, u model.UserID, title string, onlyIfEmpty bool) (bool, error) {
+	query := r.db.WithContext(ctx).Model(&SessionRow{}).Where("id = ? AND user_id = ?", uint(id), uint(u))
+	if onlyIfEmpty {
+		query = query.Where("title = ''")
+	}
+	result := query.UpdateColumn("title", title)
+	if result.Error != nil {
+		return false, fmt.Errorf("titre de la session %d: %w", id, result.Error)
+	}
+	return result.RowsAffected > 0, nil
 }
 
 // FindMostRecentByUser filtre en SQL, tous projets confondus — utilisé pour

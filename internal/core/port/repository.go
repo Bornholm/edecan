@@ -35,12 +35,24 @@ type MagicLinkRepository interface {
 type SessionRepository interface {
 	Save(ctx context.Context, s *model.Session) error
 	FindByID(ctx context.Context, id model.SessionID) (*model.Session, error)
+	// ListByUserAndProject retourne les sessions de u dans p, de la plus
+	// récemment active à la plus ancienne. Excerpt est renseigné sur celles qui
+	// n'ont pas de titre.
 	ListByUserAndProject(ctx context.Context, u model.UserID, p model.ProjectID) ([]*model.Session, error)
 	// FindMostRecentByUser retourne la session la plus récemment mise à jour
 	// de u, tous projets confondus — utilisé pour reprendre l'utilisateur sur
 	// son dernier projet actif à la connexion. Retourne (nil, nil) si
 	// l'utilisateur n'a encore aucune session.
 	FindMostRecentByUser(ctx context.Context, u model.UserID) (*model.Session, error)
+	// SetTitle remplace le titre de la session id si elle appartient à u. Avec
+	// onlyIfEmpty, un titre déjà présent est conservé : la condition est posée
+	// dans la requête, un titre saisi pendant qu'un autre est en cours de
+	// rédaction ne pouvant donc pas être écrasé. La date de dernière activité
+	// n'est pas modifiée. Retourne faux si aucune session n'a été modifiée.
+	//
+	// C'est la seule façon de changer le titre d'une session existante : Save ne
+	// l'écrit qu'à la création, pour ne pas rétablir un titre périmé.
+	SetTitle(ctx context.Context, id model.SessionID, u model.UserID, title string, onlyIfEmpty bool) (bool, error)
 	// Delete supprime définitivement la session. L'appelant (couche service)
 	// DOIT avoir vérifié la propriété au préalable.
 	Delete(ctx context.Context, id model.SessionID) error
