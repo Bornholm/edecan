@@ -855,6 +855,11 @@
     init: function () {
       document.addEventListener("keydown", onKeydown, true);
       document.addEventListener("htmx:afterSettle", onSettle);
+      document.addEventListener("htmx:afterRequest", function (evt) {
+        if (evt.target.matches("[data-edc-search]") && !evt.detail.successful) {
+          openFirst = false;
+        }
+      });
       // Modifier la recherche annule l'attente, même à la souris (croix du
       // champ, collage), sans passer par le clavier.
       document.addEventListener("input", function (evt) {
@@ -921,6 +926,16 @@
     return target && target.id === "edc-content" ? target : null;
   }
 
+  // loadPage remplace un échange impossible par une vraie page : celle demandée,
+  // ou la page en cours si l'adresse n'accepte pas d'être seulement visitée.
+  function loadPage(evt) {
+    if (evt.detail.requestConfig.verb === "get") {
+      window.location.href = evt.detail.pathInfo.requestPath;
+    } else {
+      window.location.reload();
+    }
+  }
+
   window.edc.register("navigation", {
     init: function () {
       document.addEventListener("pointerover", function (evt) {
@@ -954,15 +969,11 @@
           return;
         }
         evt.detail.shouldSwap = false;
-        if (evt.detail.requestConfig.verb === "get") {
-          window.location.href = evt.detail.pathInfo.requestPath;
-        } else {
-          window.location.reload();
-        }
+        loadPage(evt);
       });
       document.body.addEventListener("htmx:sendError", function (evt) {
         if (content(evt)) {
-          window.location.href = evt.detail.pathInfo.requestPath;
+          loadPage(evt);
         }
       });
       // Les résultats d'une recherche en cours restent affichés.
