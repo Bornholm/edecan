@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -92,11 +93,20 @@ func TestHandlerNotFound(t *testing.T) {
 // La feuille servie doit être autonome : ni `@import` (un aller-retour de plus
 // chacun), ni ressource tierce, et des polices versionnées.
 func TestStylesheetIsSelfContained(t *testing.T) {
-	css := strings.ToLower(string(assets[stylesheet].raw))
-	for _, forbidden := range []string{"@import", "http://", "https://", "url(//", "url('//", "url(\"//"} {
-		if strings.Contains(css, forbidden) {
-			t.Errorf("la feuille de styles contient %q", forbidden)
+	css := string(assets[stylesheet].raw)
+	if strings.Contains(css, "@import") {
+		t.Error("la feuille de styles contient un @import")
+	}
+	// Une liste de ce qui est admis : aucune graphie d'une adresse tierce n'y
+	// échappe.
+	local := regexp.MustCompile(`^(/static/[^/].*\?v=|#|data:)`)
+	for _, ref := range cssURL.FindAllStringSubmatch(css, -1) {
+		if !local.MatchString(ref[1]) {
+			t.Errorf("adresse tierce ou non versionnée : %s", ref[0])
 		}
+	}
+	if n, found := strings.Count(strings.ToLower(css), "url("), len(cssURL.FindAllString(css, -1)); n != found {
+		t.Errorf("%d url() dans la feuille, %d comprises", n, found)
 	}
 	for _, expected := range []string{"--color-primary:", ".edc-rail", "@font-face"} {
 		if !strings.Contains(css, expected) {
