@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -122,24 +121,30 @@ func (r *sessionRepository) SearchByUserAndProject(ctx context.Context, u model.
 		return nil, nil
 	}
 
-	// Chaque mot compte pour un dans le classement des messages d'une session.
-	var score []string
-	var scoreArgs []any
-	where, whereArgs := []string{"s.user_id = ?", "s.project_id = ?"}, []any{uint(u), string(p)}
-	for _, word := range words {
-		score = append(score, "(instr(edc_fold(m.content), ?) > 0)")
-		scoreArgs = append(scoreArgs, word)
-		where = append(where, `(instr(edc_fold(s.title), ?) > 0 OR s.converted_ticket_ref = ? OR EXISTS (
-			SELECT 1 FROM messages m WHERE `+visibleMessage+` AND instr(edc_fold(m.content), ?) > 0))`)
-		whereArgs = append(whereArgs, word, strings.TrimPrefix(word, "#"), word)
+	// Chaque message est lu une fois, quel que soit le nombre de mots : mask
+	// indique ceux qu'il contient, un bit par mot. Le mieux classé, qui en
+	// contient le plus, est rapporté en entier : son extrait se compose autour du
+	// mot trouvé, où qu'il soit.
+	joined := strings.Join(words, " ")
+	args := []any{joined, uint(u), string(p), uint(u), string(p)}
+	var score, where []string
+	for i, word := range words {
+		score = append(score, fmt.Sprintf("(h.mask >> %d & 1)", i))
+		where = append(where, fmt.Sprintf(`(edc_match(s.title, ?) >> %[1]d & 1 OR s.converted_ticket_ref = ?
+			OR EXISTS (SELECT 1 FROM hits h WHERE h.session_id = s.id AND h.mask >> %[1]d & 1))`, i))
+		args = append(args, joined, strings.TrimPrefix(word, "#"))
 	}
-	matched := strings.Join(score, " + ")
-	query := `SELECT s.*, COALESCE((
-			SELECT m.content FROM messages m WHERE ` + visibleMessage + ` AND ` + matched + ` > 0
-			ORDER BY ` + matched + ` DESC, m.id LIMIT 1), '') AS message
-		FROM sessions s WHERE ` + strings.Join(where, " AND ") + `
+	query := `WITH hits AS MATERIALIZED (
+			SELECT m.id, m.session_id, edc_match(m.content, ?) AS mask
+			FROM sessions s JOIN messages m ON ` + visibleMessage + `
+			WHERE s.user_id = ? AND s.project_id = ?
+		)
+		SELECT s.*, COALESCE((SELECT content FROM messages WHERE id = (
+			SELECT h.id FROM hits h WHERE h.session_id = s.id AND h.mask > 0
+			ORDER BY ` + strings.Join(score, " + ") + ` DESC, h.id LIMIT 1)), '') AS message
+		FROM sessions s WHERE s.user_id = ? AND s.project_id = ? AND ` + strings.Join(where, " AND ") + `
 		ORDER BY s.updated_at DESC LIMIT ?`
-	args := slices.Concat(scoreArgs, scoreArgs, whereArgs, []any{limit})
+	args = append(args, limit)
 
 	var rows []struct {
 		SessionRow `gorm:"embedded"`

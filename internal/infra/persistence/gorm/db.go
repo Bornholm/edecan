@@ -2,6 +2,7 @@ package gorm
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/driver"
@@ -58,12 +59,13 @@ func Open(path string) (*gorm.DB, error) {
 	return db, nil
 }
 
-// registerFunctions ajoute à chaque connexion la fonction SQL edc_fold, forme de
-// comparaison d'un texte (cf. textsearch.Fold) : les fonctions natives de SQLite
-// ne reconnaissent la casse que des lettres ASCII, et rien des accents.
+// registerFunctions ajoute à chaque connexion la fonction SQL edc_match, qui
+// indique lesquels des mots donnés un texte contient (cf. textsearch.Match) : les
+// fonctions natives de SQLite ne reconnaissent la casse que des lettres ASCII, et
+// rien des accents.
 func registerFunctions(conn *sqlite3.Conn) error {
-	return conn.CreateFunction("edc_fold", 1, sqlite3.DETERMINISTIC|sqlite3.INNOCUOUS,
+	return conn.CreateFunction("edc_match", 2, sqlite3.DETERMINISTIC|sqlite3.INNOCUOUS,
 		func(ctx sqlite3.Context, args ...sqlite3.Value) {
-			ctx.ResultText(textsearch.Fold(args[0].Text()))
+			ctx.ResultInt64(textsearch.Match(args[0].Text(), strings.Fields(args[1].Text())))
 		})
 }

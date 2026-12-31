@@ -16,6 +16,12 @@ func TestWords(t *testing.T) {
 	}
 }
 
+func TestMatch(t *testing.T) {
+	if got := Match("Où est l’Export ?", Words("absent export où")); got != 0b110 {
+		t.Errorf("Match() = %b", got)
+	}
+}
+
 // render met les segments repérés entre crochets.
 func render(segments []Segment) string {
 	var out strings.Builder

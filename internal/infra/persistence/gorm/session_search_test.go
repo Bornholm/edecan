@@ -118,7 +118,7 @@ func BenchmarkSearch(b *testing.B) {
 			}
 		}
 	}
-	for _, query := range []string{"aiguille", "aiguille une reponse detaillee avec des accents"} {
+	for _, query := range []string{"aiguille", "aiguille une reponse detaillee avec des accents ."} {
 		words := textsearch.Words(query)
 		b.Run(strconv.Itoa(len(words)), func(b *testing.B) {
 			for b.Loop() {

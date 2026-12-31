@@ -101,6 +101,19 @@ func Words(query string) []string {
 	return words
 }
 
+// Match indique lesquels des mots, au plus 64, figurent dans text : le bit i vaut
+// pour words[i].
+func Match(text string, words []string) int64 {
+	folded := Fold(text)
+	var mask int64
+	for i, word := range words {
+		if strings.Contains(folded, word) {
+			mask |= 1 << i
+		}
+	}
+	return mask
+}
+
 // Segment est un morceau de texte, Match indiquant qu'il répond à la recherche.
 type Segment struct {
 	Text  string
