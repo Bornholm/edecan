@@ -299,14 +299,53 @@ func (b *Backend) Get(ctx context.Context, ref model.TicketRef) (*model.Ticket, 
 	return b.toModelTicket(ctx, issue)
 }
 
+// pageSize est le plus grand nombre d'éléments par page admis par GitHub, qui
+// n'en rend que 30 par défaut.
+const pageSize = 100
+
+// listAll parcourt toutes les pages d'une liste de l'API GitHub.
+func listAll[T any](ctx context.Context, b *Backend, listURL string, query url.Values) ([]T, error) {
+	query.Set("per_page", strconv.Itoa(pageSize))
+	var all []T
+	for page := 1; ; page++ {
+		query.Set("page", strconv.Itoa(page))
+		var items []T
+		if err := b.do(ctx, http.MethodGet, listURL+"?"+query.Encode(), nil, &items); err != nil {
+			return nil, err
+		}
+		all = append(all, items...)
+		if len(items) < pageSize {
+			return all, nil
+		}
+	}
+}
+
+// ListUpdatedSince parcourt les issues modifiées depuis since. L'API y mêle les
+// pull requests, qui partagent la numérotation des issues sans jamais entrer en
+// collision avec elles.
+func (b *Backend) ListUpdatedSince(ctx context.Context, since time.Time) ([]model.TicketRef, error) {
+	issues, err := listAll[githubIssue](ctx, b, b.issuesURL(""), url.Values{
+		"state": {"all"},
+		"since": {since.UTC().Format(time.RFC3339)},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing des issues github modifiées: %w", err)
+	}
+	refs := make([]model.TicketRef, 0, len(issues))
+	for _, issue := range issues {
+		refs = append(refs, model.TicketRef(strconv.FormatInt(issue.Number, 10)))
+	}
+	return refs, nil
+}
+
 // toModelTicket recharge les commentaires de l'issue et construit le
 // model.Ticket complet, pièces jointes extraites du bloc invisible de fin de
 // corps (SPEC §Tickets, point 24).
 func (b *Backend) toModelTicket(ctx context.Context, issue githubIssue) (*model.Ticket, error) {
 	ref := model.TicketRef(strconv.FormatInt(issue.Number, 10))
 
-	var githubComments []githubComment
-	if err := b.do(ctx, http.MethodGet, b.issueURL(ref)+"/comments", nil, &githubComments); err != nil {
+	githubComments, err := listAll[githubComment](ctx, b, b.issueURL(ref)+"/comments", url.Values{})
+	if err != nil {
 		return nil, fmt.Errorf("récupération des commentaires github: %w", err)
 	}
 

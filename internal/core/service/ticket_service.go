@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 
 	"edecan/internal/core/model"
 	"edecan/internal/core/port"
+	"edecan/internal/i18n"
 )
 
 // TicketService porte les cas d'usage tickets (SPEC §Tickets). Le backend
@@ -146,6 +148,10 @@ func (s *TicketService) CreateDirect(ctx context.Context, projectID model.Projec
 		RequesterID:     requester.ID,
 		SessionID:       sessionID,
 		CreatedAt:       time.Now(),
+		Lang:            i18n.Lang(ctx),
+		// Le demandeur connaît le ticket qu'il vient de créer : tout ce qui
+		// suit est une nouveauté pour lui.
+		FollowUp: model.TicketFollowUp{Status: ticket.Status, CheckedAt: time.Now()},
 	}
 	if err := s.mappings.Save(ctx, mapping); err != nil {
 		// Le ticket existe côté backend mais le mapping local n'a pas pu être
@@ -248,11 +254,15 @@ func (s *TicketService) AddComment(ctx context.Context, projectID model.ProjectI
 	return backend.AddComment(ctx, ref, model.NewComment{Body: appendRequesterMetadata(body, requester)})
 }
 
+// ownStatusTimeout borne chaque appel au backend que SetStatus poursuit même si
+// le demandeur quitte la page.
+const ownStatusTimeout = 15 * time.Second
+
 // SetStatus clôture ou rouvre le ticket. Un User peut clôturer ses propres
 // tickets mais jamais les rouvrir ; un Support peut les deux
 // (SPEC §Tickets, points 25-26).
 func (s *TicketService) SetStatus(ctx context.Context, projectID model.ProjectID, requester *model.User, role model.Role, ref model.TicketRef, status model.TicketStatus) error {
-	_, _, err := s.authorize(ctx, projectID, requester, role, ref)
+	mapping, _, err := s.authorize(ctx, projectID, requester, role, ref)
 	if err != nil {
 		return err
 	}
@@ -263,7 +273,37 @@ func (s *TicketService) SetStatus(ctx context.Context, projectID model.ProjectID
 	if err != nil {
 		return err
 	}
-	return backend.SetStatus(ctx, ref, status)
+	if mapping.RequesterID != requester.ID {
+		return backend.SetStatus(ctx, ref, status)
+	}
+	previous := mapping.FollowUp.Status
+
+	// Le demandeur n'a pas à être prévenu de ce qu'il fait lui-même. Noté avant
+	// l'appel au backend : fait après, un relevé intercalé verrait un
+	// changement encore inconnu et lui écrirait (cf. TicketNotifier).
+	if err := s.mappings.SetKnownStatus(ctx, mapping.ID, status); err != nil {
+		return err
+	}
+	// La suite ne dépend plus de la requête : abandonnée ici, elle laisserait un
+	// suivi contraire à l'état du ticket.
+	after := context.WithoutCancel(ctx)
+	call, cancel := context.WithTimeout(after, ownStatusTimeout)
+	defer cancel()
+	if err := backend.SetStatus(call, ref, status); err != nil {
+		// Une réponse perdue n'est pas un refus : le changement a pu être appliqué.
+		check, cancel := context.WithTimeout(after, ownStatusTimeout)
+		defer cancel()
+		if ticket, getErr := backend.Get(check, ref); getErr == nil && ticket.Status == status {
+			previous = status
+		}
+		return errors.Join(err, s.mappings.SetKnownStatus(after, mapping.ID, previous))
+	}
+	// Répété : un relevé commencé pendant l'appel a pu lire le ticket avant le
+	// changement. Son enregistrement est corrigé s'il a déjà eu lieu, écarté
+	// sinon, la révision ayant changé. Le ticket étant modifié, un échec ici
+	// n'est pas celui de l'opération : il coûte au pire un courriel superflu.
+	_ = s.mappings.SetKnownStatus(after, mapping.ID, status)
+	return nil
 }
 
 // UploadAttachment transmet un fichier au backend — aucun fichier n'est

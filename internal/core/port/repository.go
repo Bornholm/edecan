@@ -107,6 +107,19 @@ type TicketMappingRepository interface {
 	// appliqué par l'appelant (couche service), pas par cette interface.
 	ListByProjectAndUser(ctx context.Context, p model.ProjectID, u model.UserID) ([]*model.TicketMapping, error)
 	ListByProject(ctx context.Context, p model.ProjectID) ([]*model.TicketMapping, error)
+	// ListByBackend retourne tous les mappings d'un backend, sans filtre
+	// d'utilisateur : réservé au suivi des tickets (cf. service.TicketNotifier),
+	// jamais à une requête d'utilisateur.
+	ListByBackend(ctx context.Context, backendID model.TicketBackendID) ([]*model.TicketMapping, error)
+	// SaveFollowUp enregistre le suivi du mapping. L'état du ticket n'est écrit
+	// que si revision, lue au début du relevé, est toujours la sienne : le
+	// demandeur a pu le changer depuis (cf. SetKnownStatus).
+	SaveFollowUp(ctx context.Context, id model.TicketMappingID, revision int, f model.TicketFollowUp) error
+	// SetKnownStatus change l'état suivi du ticket et sa révision, sans toucher
+	// au reste du suivi.
+	SetKnownStatus(ctx context.Context, id model.TicketMappingID, status model.TicketStatus) error
+	// MarkChecked date d'un seul coup le relevé des mappings sans changement.
+	MarkChecked(ctx context.Context, ids []model.TicketMappingID, at time.Time) error
 	// Delete supprime définitivement le mapping — utilisé pour purger la
 	// référence locale d'un ticket supprimé côté backend (SPEC §Edge Cases :
 	// mapping orphelin). L'appelant (couche service) DOIT avoir vérifié

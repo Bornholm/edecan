@@ -1,0 +1,17 @@
+{{ T "mail.magic_link.greeting" }}
+
+{{ .Intro }}
+{{ .Title }}
+{{ range .Replies }}
+{{ .Author }} :
+
+{{ .Body }}
+{{ end }}
+{{ T "mail.ticket.open_link" }}
+
+{{ .URL }}
+
+{{ T "mail.ticket.disclaimer" "Brand" .Brand }}
+
+--
+{{ .Brand }}

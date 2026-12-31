@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"edecan/internal/auth"
 	"edecan/internal/build"
 	"edecan/internal/config"
+	"edecan/internal/core/model"
 	"edecan/internal/core/service"
 	"edecan/internal/http/handler"
 	"edecan/internal/http/static"
@@ -152,6 +154,36 @@ func main() {
 			time.Duration(ttlSeconds)*time.Second,
 			logger,
 		)
+	}
+
+	// Suivi des tickets par courriel — optionnel, comme le lien magique.
+	if cfg.Notifications.Enabled {
+		sender := cfg.NotificationSender()
+		if sender.SMTP.InsecureSkipVerify {
+			logger.Warn("vérification du certificat SMTP désactivée — les courriels de suivi de ticket transitent vers un serveur dont l'identité n'est pas garantie",
+				"host", sender.SMTP.Host)
+		}
+		canAccess := func(email string, projectID model.ProjectID) bool {
+			return slices.ContainsFunc(reg.ProjectsForEmail(email), func(a registry.ProjectAccess) bool {
+				return a.Project.ID == projectID
+			})
+		}
+		notifier := service.NewTicketNotifier(
+			reg.TicketBackends, ticketMappings, users,
+			mail.NewSMTPMailer(mail.Config{
+				Host:               sender.SMTP.Host,
+				Port:               sender.SMTP.Port,
+				Username:           sender.SMTP.Username,
+				Password:           sender.SMTP.Password,
+				Encryption:         sender.SMTP.Encryption,
+				InsecureSkipVerify: sender.SMTP.InsecureSkipVerify,
+				From:               sender.From,
+				FromName:           sender.FromName,
+				Brand:              layout.BrandTitle,
+			}),
+			canAccess, cfg.Server.BaseURL, logger,
+		)
+		go notifier.Run(ctx, time.Duration(sender.PollIntervalSeconds)*time.Second)
 	}
 
 	// Réglages de résilience du streaming SSE — valeurs par défaut sûres si le

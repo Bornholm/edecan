@@ -109,19 +109,28 @@ func (c *Config) Validate() error {
 		if c.MagicLink.From == "" {
 			return fmt.Errorf("magic_link: from est requis")
 		}
-		if c.MagicLink.SMTP.Host == "" {
-			return fmt.Errorf("magic_link: smtp.host est requis")
-		}
-		if c.MagicLink.SMTP.Port == 0 {
-			return fmt.Errorf("magic_link: smtp.port est requis")
-		}
-		switch c.MagicLink.SMTP.Encryption {
-		case "", "starttls", "tls", "none":
-		default:
-			return fmt.Errorf("magic_link: smtp.encryption %q inconnu (starttls|tls|none)", c.MagicLink.SMTP.Encryption)
+		if err := c.MagicLink.SMTP.validate(); err != nil {
+			return fmt.Errorf("magic_link: %w", err)
 		}
 		if c.MagicLink.TTLSeconds < 0 {
 			return fmt.Errorf("magic_link: ttl_seconds ne peut être négatif")
+		}
+	}
+
+	if c.Notifications.Enabled {
+		// Le courriel renvoie vers le ticket par un lien absolu.
+		if c.Server.BaseURL == "" {
+			return fmt.Errorf("notifications: server.base_url est requis pour composer le lien envoyé")
+		}
+		sender := c.NotificationSender()
+		if sender.From == "" {
+			return fmt.Errorf("notifications: from est requis (ici ou dans magic_link)")
+		}
+		if err := sender.SMTP.validate(); err != nil {
+			return fmt.Errorf("notifications: %w (ici ou dans magic_link)", err)
+		}
+		if sender.PollIntervalSeconds < 0 {
+			return fmt.Errorf("notifications: poll_interval_seconds ne peut être négatif")
 		}
 	}
 
@@ -326,4 +335,19 @@ func (c *Config) Validate() error {
 	}
 
 	return nil
+}
+
+func (s SMTPConfig) validate() error {
+	if s.Host == "" {
+		return fmt.Errorf("smtp.host est requis")
+	}
+	if s.Port == 0 {
+		return fmt.Errorf("smtp.port est requis")
+	}
+	switch s.Encryption {
+	case "", "starttls", "tls", "none":
+		return nil
+	default:
+		return fmt.Errorf("smtp.encryption %q inconnu (starttls|tls|none)", s.Encryption)
+	}
 }

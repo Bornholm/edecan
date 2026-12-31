@@ -119,6 +119,27 @@ magic_link:
     # l'installation de l'autorité interne dans le magasin système.
     insecure_skip_verify: false
 
+# Courriels au demandeur d'un ticket (optionnel) : il est prévenu quand le
+# support lui répond ou clôt son ticket, que ce soit depuis edecán ou
+# directement dans l'outil de tickets. Il n'est pas prévenu de ses propres
+# actions. Les tickets antérieurs à l'activation sont suivis à partir de leur
+# état du moment, sans courriel rétroactif au delà de trois jours. À n'activer
+# que sur une seule instance d'edecán par base de données : chacune enverrait
+# ses propres courriels.
+notifications:
+  enabled: false
+  # Délai entre deux relevés des tickets, en secondes (défaut 120) — donc le
+  # retard maximal d'un courriel. Un relevé coûte un appel à l'API du backend,
+  # plus deux ou trois par ticket modifié.
+  poll_interval_seconds: 120
+  # from, from_name et smtp : mêmes réglages que dans magic_link, dont ils
+  # reprennent les valeurs s'ils sont omis.
+  #from: "support@exemple.com"
+  #from_name: "Support edecán"
+  #smtp:
+  #  host: "smtp.exemple.com"
+  #  port: 587
+
 agents:
   - name: support-generaliste
     provider: openai

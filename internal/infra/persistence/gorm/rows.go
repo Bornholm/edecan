@@ -69,6 +69,13 @@ type TicketMappingRow struct {
 	RequesterID     uint   `gorm:"index"`
 	SessionID       *uint
 	CreatedAt       time.Time
+	Lang            string
+	// Suivi du ticket (cf. model.TicketFollowUp).
+	KnownStatus    string
+	StatusRevision int
+	LastCommentID  string
+	LastCommentAt  time.Time
+	CheckedAt      time.Time
 }
 
 func (TicketMappingRow) TableName() string { return "ticket_mappings" }
