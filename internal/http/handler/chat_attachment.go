@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -12,6 +14,8 @@ import (
 	"edecan/internal/core/model"
 	"edecan/internal/core/service"
 	"edecan/internal/http/view/component"
+	"edecan/internal/http/view/page"
+	"edecan/internal/i18n"
 )
 
 // maxChatUploadSize borne la taille totale d'un envoi de message avec pièces
@@ -24,6 +28,18 @@ const maxChatUploadSize = 25 << 20 // 25 Mio
 // plafond, un envoi unique pourrait ouvrir des centaines de fichiers et autant
 // d'écritures dans le magasin.
 const maxChatUploadFiles = 10
+
+var errTooManyFiles = errors.New("trop de pièces jointes")
+
+func attachLimits(ctx context.Context) page.AttachLimits {
+	return page.AttachLimits{
+		Files: maxChatUploadFiles,
+		// Le reste de la requête (texte, séparateurs) compte aussi dans la borne.
+		Bytes:    maxChatUploadSize - 256<<10,
+		TooMany:  i18n.T(ctx, "chat.too_many_files", "Max", maxChatUploadFiles),
+		TooLarge: i18n.T(ctx, "chat.upload_too_large", "Max", model.HumanSize(maxChatUploadSize)),
+	}
+}
 
 // formAttachments lit les fichiers du champ « attachments » d'un envoi de
 // message. Le cleanup retourné ferme les fichiers ouverts : ils sont lus plus
@@ -48,7 +64,7 @@ func (h *Handlers) formAttachments(w http.ResponseWriter, r *http.Request) ([]se
 
 	headers := r.MultipartForm.File["attachments"]
 	if len(headers) > maxChatUploadFiles {
-		headers = headers[:maxChatUploadFiles]
+		return nil, noop, errTooManyFiles
 	}
 
 	files := make([]service.NewAttachment, 0, len(headers))

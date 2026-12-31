@@ -26,8 +26,8 @@ type PublicConversationProps struct {
 
 // PublicConversation rend l'instantané figé d'une conversation via le même
 // composant que le chat privé (rendu Markdown identique), mais dans la coquille
-// publique dépouillée. Les auteurs sont anonymisés en amont (« Utilisateur » /
-// « Agent »), aucun horodatage ni raisonnement interne n'est transmis.
+// publique dépouillée. Ni auteur, ni horodatage, ni raisonnement interne n'est
+// transmis.
 func PublicConversation(props PublicConversationProps) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

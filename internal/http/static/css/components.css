@@ -446,6 +446,9 @@
 }
 
 .edc-message__col {
+  /* Contient les libellés .edc-sr-only : sans repère, leur position absolue
+     allongerait la page entière. */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -625,7 +628,7 @@
    variante tonale de la pastille, lisible sans capter l'œil avant le nom. */
 .edc-tools__count {
   font-variant-numeric: tabular-nums;
-  opacity: 0.65;
+  color: var(--fg-3);
 }
 .edc-tools__dot {
   width: 6px;
@@ -1707,6 +1710,13 @@ html[data-theme="light"] .edc-theme-icon--moon {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Ni glisser-déposer ni capture à coller sur un écran tactile. L'espace reste
+   occupé : il pousse le bouton d'envoi à droite. */
+@media (hover: none) {
+  .edc-chat__composer-hint {
+    visibility: hidden;
+  }
 }
 .edc-chat__composer-input {
   flex: 1 0 100%;

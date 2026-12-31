@@ -1,6 +1,7 @@
 package page
 
 import (
+	"strconv"
 	"context"
 
 	"edecan/internal/http/view/component"
@@ -26,11 +27,23 @@ type SessionEntry struct {
 	When     string
 	WhenFull string
 	WhenISO  string
+	// Started est la date de création. L'en-tête montre celle-ci : la date de
+	// dernière activité y serait périmée dès le message suivant.
+	Started string
 	// Highlight et Snippet ne sont renseignés que sur un résultat de recherche :
 	// le titre et un extrait de message, mots trouvés repérés.
 	Highlight []textsearch.Segment
 	Snippet   []textsearch.Segment
 	TicketRef string // non vide ⇒ "A donné lieu au ticket #N" (SPEC §Handover, point 19)
+}
+
+// AttachLimits porte les bornes d'un envoi et ce qu'il faut dire quand elles sont
+// dépassées. app.js les vérifie avant l'envoi : au-delà, le serveur coupe la
+// connexion et sa réponse se perd.
+type AttachLimits struct {
+	Files             int
+	Bytes             int64
+	TooMany, TooLarge string
 }
 
 // ChatProps configure la page Chat.
@@ -57,6 +70,8 @@ type ChatProps struct {
 	// lui, le composer n'offre pas de sélection de fichiers (le serveur refuse
 	// de toute façon, cf. service.ErrAttachmentsUnavailable).
 	CanAttach bool
+	// AttachLimits borne les pièces jointes d'un message.
+	AttachLimits AttachLimits
 }
 
 func sessionHref(slug, id string) string { return "/projects/" + slug + "/chat/" + id }
@@ -184,8 +199,8 @@ templ chatMain(props ChatProps) {
 							// Sur petit écran, la date est masquée (CSS) : elle coûte une
 							// ligne entière, alors que le lien vers le ticket, lui, reste
 							// affiché.
-							if props.CurrentSession.WhenFull != "" {
-								<time class="edc-chat-header__when" datetime={ props.CurrentSession.WhenISO }>{ props.CurrentSession.WhenFull }</time>
+							if props.CurrentSession.Started != "" {
+								<span class="edc-chat-header__when">{ i18n.T(ctx, "chat.started", "Date", props.CurrentSession.Started) }</span>
 							}
 							if props.CurrentSession.TicketRef != "" {
 								<a class="edc-chat-header__ticket-link" href={ templ.SafeURL("/projects/" + props.ProjectSlug + "/tickets/" + props.CurrentSession.TicketRef) }>
@@ -248,9 +263,7 @@ templ chatMain(props ChatProps) {
 			</div>
 			<div class="edc-chat__composer-wrap">
 				<div class="edc-chat__composer-inner">
-					// hx-on::after-request teste la cible : les événements htmx
-					// bouillonnent, et sans ce filtre la requête du bouton d'arrêt —
-					// qui vit dans ce formulaire — viderait la saisie en cours.
+					// app.js (module composer) vide la saisie une fois le message parti.
 					// hx-encoding décide du transport : sans multipart, htmx sérialise
 					// le formulaire en urlencoded et les fichiers sélectionnés
 					// n'arriveraient jamais au serveur (cf. composerEncoding).
@@ -260,7 +273,6 @@ templ chatMain(props ChatProps) {
 						hx-target="#messages"
 						hx-swap="beforeend"
 						hx-encoding={ composerEncoding(props.CanAttach) }
-						hx-on::after-request="if (event.target === this) this.reset()"
 					>
 						if props.CanAttach {
 							// Ils viennent du sélecteur, d'un glisser-déposer n'importe où
@@ -278,6 +290,10 @@ templ chatMain(props ChatProps) {
 								class="edc-composer-files__input"
 								multiple
 								data-edc-file-input
+								data-edc-max-files={ strconv.Itoa(props.AttachLimits.Files) }
+								data-edc-max-bytes={ strconv.FormatInt(props.AttachLimits.Bytes, 10) }
+								data-edc-too-many={ props.AttachLimits.TooMany }
+								data-edc-too-large={ props.AttachLimits.TooLarge }
 							/>
 						}
 						@composerInput()

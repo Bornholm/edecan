@@ -91,7 +91,7 @@ func (h *Handlers) PublicShareHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // anonymizeMessages projette les messages en props d'affichage sans aucune
-// donnée identifiante : libellé d'auteur générique, pas d'horodatage, pas de
+// donnée identifiante : ni auteur, ni horodatage, ni
 // raisonnement interne (PLAN-UX-CHAT §Phase 4, points sécurité).
 func anonymizeMessages(ctx context.Context, messages []*model.Message) []component.ChatMessageProps {
 	props := make([]component.ChatMessageProps, 0, len(messages))

@@ -210,10 +210,17 @@
           lock();
         }
       });
-      // Échec de l'envoi lui-même (réseau, 4xx/5xx) : rien ne streamera, on
-      // rouvre le composer.
+      // La saisie n'est vidée que si le message est parti. Sinon (réseau, 4xx/5xx,
+      // pièces jointes refusées), rien ne streamera : on la rouvre telle quelle.
       document.body.addEventListener("htmx:afterRequest", function (evt) {
-        if (isComposer(evt.target) && evt.detail && !evt.detail.successful) {
+        // Les événements htmx bouillonnent : le bouton d'arrêt vit dans ce
+        // formulaire et ne doit pas le vider.
+        if (!isComposer(evt.target)) {
+          return;
+        }
+        if (evt.detail.successful && evt.detail.xhr.getResponseHeader("X-Edc-Sent")) {
+          evt.target.reset();
+        } else {
           unlock();
         }
       });
@@ -1114,6 +1121,20 @@
       } else {
         textarea.setAttribute("required", "");
       }
+      // Portée par la saisie, seul champ visible, l'erreur empêche l'envoi et le
+      // navigateur l'y affiche.
+      let bytes = 0;
+      Array.prototype.forEach.call(files, function (file) {
+        bytes += file.size;
+      });
+      const limits = el.dataset;
+      textarea.setCustomValidity(
+        files.length > Number(limits.edcMaxFiles)
+          ? limits.edcTooMany
+          : bytes > Number(limits.edcMaxBytes)
+            ? limits.edcTooLarge
+            : "",
+      );
     }
   }
 
@@ -1142,6 +1163,19 @@
     return hasFiles && input() && evt.target.closest
       ? evt.target.closest("[data-edc-drop]")
       : null;
+  }
+
+  // droppedFiles écarte les dossiers : le navigateur les présente comme des
+  // fichiers, mais échoue à les envoyer.
+  function droppedFiles(transfer) {
+    return Array.prototype.filter
+      .call(transfer.items, function (item) {
+        const entry = item.webkitGetAsEntry && item.webkitGetAsEntry();
+        return item.kind === "file" && !(entry && entry.isDirectory);
+      })
+      .map(function (item) {
+        return item.getAsFile();
+      });
   }
 
   function highlight(zone) {
@@ -1174,14 +1208,17 @@
       highlight(null);
       if (zone) {
         evt.preventDefault();
-        add(evt.dataTransfer.files);
+        add(droppedFiles(evt.dataTransfer));
       }
     });
     document.addEventListener("paste", function (evt) {
       const files = evt.clipboardData && evt.clipboardData.files;
+      // Un tableur ou un traitement de texte joint une image au texte copié :
+      // c'est le texte qu'on veut coller.
       if (
         files &&
         files.length > 0 &&
+        !evt.clipboardData.getData("text/plain") &&
         input() &&
         evt.target.matches &&
         evt.target.matches(".edc-chat__composer-input")
