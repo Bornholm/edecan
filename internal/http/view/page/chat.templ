@@ -25,7 +25,6 @@ type ChatProps struct {
 	Sessions        []SessionEntry
 	CurrentSession  *SessionEntry
 	Messages        []component.ChatMessageProps
-	AlreadyFlagged  bool
 	// HasTickets indique que le projet est adossé à un backend de tickets.
 	// Faux ⇒ projet chat-only : la navigation Tickets du rail et l'action
 	// « Transformer en ticket » sont masquées (cf. model.Project.HasTicketBackend).
@@ -107,7 +106,7 @@ templ chatSidebar(props ChatProps) {
 }
 
 // Chat est la vue Session : rail latéral avec la liste des sessions,
-// conversation et actions contextuelles (handover, FAQ) dans l'en-tête
+// conversation et actions contextuelles (partage, handover) dans l'en-tête
 // (SPEC §UI/UX Considerations ; cf. maquette).
 templ Chat(props ChatProps) {
 	@layout.Shell(layout.ShellProps{
@@ -180,9 +179,6 @@ templ Chat(props ChatProps) {
 						// Un seul jeu d'actions, présenté différemment selon la largeur :
 						// aligné dans l'en-tête sur grand écran, replié derrière le bouton
 						// « ⋯ » sur mobile (bascule en CSS, ouverture par app.js module menu).
-						// Dupliquer le markup casserait les swaps htmx qui ciblent ces
-						// boutons — « Utile » est remplacé en place par le badge de
-						// remerciement.
 						<div class="edc-chat-header__tools" data-edc-menu>
 							<button
 								type="button"
@@ -210,24 +206,6 @@ templ Chat(props ChatProps) {
 									</svg>
 									{ i18n.T(ctx, "chat.share") }
 								</button>
-								if props.AlreadyFlagged {
-									@component.Badge(component.BadgeProps{Variant: component.BadgeSuccess}) {
-										{ i18n.T(ctx, "chat.feedback_thanks") }
-									}
-								} else {
-									<button
-										class="edc-btn edc-btn--secondary edc-btn--sm"
-										type="button"
-										hx-post={ string(templ.SafeURL(sessionHref(props.ProjectSlug, props.CurrentSession.ID) + "/relevance")) }
-										hx-swap="outerHTML"
-									>
-										<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-											<path d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14z"></path>
-											<path d="M7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"></path>
-										</svg>
-										{ i18n.T(ctx, "chat.useful") }
-									</button>
-								}
 								if props.HasTickets && props.CurrentSession.TicketRef == "" {
 									<button
 										class="edc-btn edc-btn--primary-subtle edc-btn--sm"
@@ -469,14 +447,6 @@ templ AssistantStreamError(projectSlug, sessionID, message string) {
 			</button>
 		</div>
 	</div>
-}
-
-// RelevanceConfirmed remplace le bouton « Cet échange m'a aidé » une fois le
-// signalement enregistré (SPEC §FAQ, point 29).
-templ RelevanceConfirmed() {
-	@component.Badge(component.BadgeProps{Variant: component.BadgeSuccess}) {
-		{ i18n.T(ctx, "chat.feedback_thanks") }
-	}
 }
 
 // HandoverModal ouvre la fenêtre « Transformer en ticket » : chrome de la

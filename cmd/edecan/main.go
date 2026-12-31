@@ -66,7 +66,6 @@ func main() {
 	sessions := gormrepo.NewSessionRepository(db)
 	messages := gormrepo.NewMessageRepository(db)
 	ticketMappings := gormrepo.NewTicketMappingRepository(db)
-	relevanceFlags := gormrepo.NewRelevanceFlagRepository(db)
 	shares := gormrepo.NewShareRepository(db)
 	magicLinks := gormrepo.NewMagicLinkRepository(db)
 	chatMedia := gormrepo.NewChatMediaRepository(db)
@@ -105,13 +104,12 @@ func main() {
 	}
 
 	authService := service.NewAuthService(users)
-	chatService := service.NewChatService(sessions, messages, relevanceFlags, reg.ProjectByID, reg.Agents, reg.ChatAgents, reg.Personas, auth.MatchesPattern,
+	chatService := service.NewChatService(sessions, messages, reg.ProjectByID, reg.Agents, reg.ChatAgents, reg.Personas, auth.MatchesPattern,
 		service.WithChatMedia(chatMedia),
 		service.WithAttachments(messageAttachments, mediaStore),
 	)
 	ticketService := service.NewTicketService(reg.TicketBackends, reg.TicketPolicies, ticketMappings, sessions, reg.ProjectByID, reg.Personas, auth.MatchesPattern)
 	handoverService := service.NewHandoverService(sessions, messages, reg.ProjectByID, reg.Agents, reg.ChatAgents, ticketService)
-	relevanceService := service.NewRelevanceService(sessions, relevanceFlags)
 	shareService := service.NewShareService(shares, sessions, messages,
 		service.WithShareAttachments(messageAttachments),
 	)
@@ -175,7 +173,6 @@ func main() {
 		ChatService:             chatService,
 		TicketService:           ticketService,
 		HandoverService:         handoverService,
-		RelevanceService:        relevanceService,
 		ShareService:            shareService,
 		ChatMediaService:        chatMediaService,
 		AttachmentService:       attachmentService,
@@ -227,7 +224,6 @@ func main() {
 	protected.HandleFunc("GET /projects/{slug}/chat/{sessionID}/handover/modal", h.HandoverModalHandler)
 	protected.HandleFunc("POST /projects/{slug}/chat/{sessionID}/handover/draft", h.HandoverDraftHandler)
 	protected.HandleFunc("POST /projects/{slug}/chat/{sessionID}/handover", h.HandoverSubmit)
-	protected.HandleFunc("POST /projects/{slug}/chat/{sessionID}/relevance", h.RelevanceFlagHandler)
 	protected.HandleFunc("POST /projects/{slug}/chat/{sessionID}/share", h.ShareCreateHandler)
 	protected.HandleFunc("POST /projects/{slug}/chat/{sessionID}/share/revoke", h.ShareRevokeHandler)
 

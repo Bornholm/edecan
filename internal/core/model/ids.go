@@ -9,7 +9,6 @@ type (
 	MessageID           uint
 	MessageAttachmentID uint
 	TicketMappingID     uint
-	RelevanceFlagID     uint
 	ShareID             uint
 	MagicLinkID         uint
 	MediaID             uint

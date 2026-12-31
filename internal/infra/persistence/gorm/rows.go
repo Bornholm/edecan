@@ -28,7 +28,7 @@ func (UserRow) TableName() string { return "users" }
 
 // SessionRow est la projection GORM de model.Session.
 type SessionRow struct {
-	ID                 uint `gorm:"primaryKey"`
+	ID                 uint   `gorm:"primaryKey"`
 	ProjectID          string `gorm:"index:idx_session_project_user"`
 	UserID             uint   `gorm:"index:idx_session_project_user"`
 	Title              string
@@ -62,7 +62,7 @@ func (MessageRow) TableName() string { return "messages" }
 
 // TicketMappingRow est la projection GORM de model.TicketMapping.
 type TicketMappingRow struct {
-	ID              uint `gorm:"primaryKey"`
+	ID              uint   `gorm:"primaryKey"`
 	ProjectID       string `gorm:"index:idx_mapping_project"`
 	TicketBackendID string `gorm:"index:idx_mapping_backend_ref,unique"`
 	Ref             string `gorm:"index:idx_mapping_backend_ref,unique"`
@@ -72,16 +72,6 @@ type TicketMappingRow struct {
 }
 
 func (TicketMappingRow) TableName() string { return "ticket_mappings" }
-
-// RelevanceFlagRow est la projection GORM de model.RelevanceFlag.
-type RelevanceFlagRow struct {
-	ID        uint `gorm:"primaryKey"`
-	SessionID uint `gorm:"index"`
-	UserID    uint
-	FlaggedAt time.Time
-}
-
-func (RelevanceFlagRow) TableName() string { return "relevance_flags" }
 
 // SharedConversationRow est la projection GORM de model.SharedConversation.
 // Token porte un index unique (le jeton est la clé d'accès publique) ;

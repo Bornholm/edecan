@@ -30,7 +30,7 @@ L'architecture est **hexagonale (ports & adapters)**, avec une règle stricte de
 
 - `internal/core/model` — entités du domaine (Agent, Session, Message, Ticket, User, Role…). Aucune dépendance externe.
 - `internal/core/port` — interfaces (ports) : `ChatAgent`, `TicketBackend`, les `*Repository`, `AttachmentStore`. **Aucun type de ce package ne doit importer une lib d'infra.**
-- `internal/core/service` — logique métier orchestrant les ports (`ChatService`, `TicketService`, `HandoverService`, `RelevanceService`, `AuthService`). **C'est ici que se fait l'autorisation par projet/rôle** — jamais dans les backends ni les repositories.
+- `internal/core/service` — logique métier orchestrant les ports (`ChatService`, `TicketService`, `HandoverService`, `AuthService`). **C'est ici que se fait l'autorisation par projet/rôle** — jamais dans les backends ni les repositories.
 - `internal/infra` — adaptateurs concrets implémentant les ports : `llm/` (agents LLM via `bornholm/genai` + MCP), `persistence/gorm/` (SQLite), `ticket/gitea` et `ticket/github`, `attachment/` (local ou S3).
 - `internal/http` — `handler/` (routes), `view/` (templates templ + composants), `static/` (CSS embarqué via `embed`).
 - `internal/auth` — sessions par cookie, OIDC/OAuth2, résolution de rôle par pattern d'email.

@@ -2907,8 +2907,7 @@ html[data-theme="light"] .edc-theme-icon--moon {
     display: flex;
   }
   /* Entrées de menu : pleine largeur, alignées à gauche, cible tactile
-     confortable. Le badge « Merci pour votre retour » remplace en place le
-     bouton « Utile » (swap htmx) et hérite donc du même gabarit. */
+     confortable. */
   .edc-chat-header__actions > * {
     width: 100%;
     justify-content: flex-start;

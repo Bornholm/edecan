@@ -113,7 +113,7 @@ func Demo() templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "Cet échange m'a aidé")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "En savoir plus")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

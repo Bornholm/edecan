@@ -27,7 +27,6 @@ func newChatService(t *testing.T, ownerID model.UserID) (*service.ChatService, m
 	}
 	sessions := gormrepo.NewSessionRepository(db)
 	msgs := gormrepo.NewMessageRepository(db)
-	flags := gormrepo.NewRelevanceFlagRepository(db)
 
 	seed := func(title string) model.SessionID {
 		sess := &model.Session{
@@ -44,7 +43,7 @@ func newChatService(t *testing.T, ownerID model.UserID) (*service.ChatService, m
 		return sess.ID
 	}
 
-	svc := service.NewChatService(sessions, msgs, flags, nil, nil, nil, nil, nil)
+	svc := service.NewChatService(sessions, msgs, nil, nil, nil, nil, nil)
 	return svc, seed("Ma session"), seed("Une autre session")
 }
 

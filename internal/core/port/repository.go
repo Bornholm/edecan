@@ -128,13 +128,3 @@ type ShareRepository interface {
 	// existant plutôt que d'en multiplier (idempotence côté service).
 	FindActiveBySession(ctx context.Context, sessionID model.SessionID) (*model.SharedConversation, error)
 }
-
-// RelevanceFlagRepository persiste les signalements manuels « Cet échange
-// m'a aidé » (SPEC §FAQ).
-type RelevanceFlagRepository interface {
-	Save(ctx context.Context, f *model.RelevanceFlag) error
-	ExistsForSession(ctx context.Context, sessionID model.SessionID) (bool, error)
-	// DeleteBySession supprime le signalement éventuel de sessionID — utilisé
-	// lors de la suppression d'une session (cf. SessionRepository.Delete).
-	DeleteBySession(ctx context.Context, sessionID model.SessionID) error
-}
