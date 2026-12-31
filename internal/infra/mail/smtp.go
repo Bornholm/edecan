@@ -50,6 +50,11 @@ func placeholderT(string, ...any) string { return "" }
 // arrière-plan de la requête HTTP, il ne doit pas s'éterniser pour autant.
 const dialTimeout = 15 * time.Second
 
+// sessionTimeout borne ensuite tout l'échange : un serveur qui accepte la
+// connexion puis se tait bloquerait sinon le relevé des tickets, qui envoie ses
+// courriels l'un après l'autre.
+const sessionTimeout = time.Minute
+
 // Config décrit le serveur de courriel sortant et l'expéditeur
 // (cf. config.MagicLinkConfig / config.SMTPConfig).
 type Config struct {
@@ -93,13 +98,15 @@ func (c Config) tlsConfig() *tls.Config {
 // SMTPMailer implémente les ports d'envoi de courriel au dessus de net/smtp.
 type SMTPMailer struct {
 	cfg Config
+	// timeout vaut sessionTimeout, hors tests.
+	timeout time.Duration
 }
 
 // NewSMTPMailer construit l'expéditeur SMTP. La joignabilité du serveur n'est
 // pas vérifiée au démarrage : une panne du relais ne doit pas empêcher edecán
 // de servir les connexions par IdP.
 func NewSMTPMailer(cfg Config) *SMTPMailer {
-	return &SMTPMailer{cfg: cfg}
+	return &SMTPMailer{cfg: cfg, timeout: sessionTimeout}
 }
 
 // langContext reconstitue un contexte de langue à partir du code transporté par
@@ -196,6 +203,10 @@ func (m *SMTPMailer) send(ctx context.Context, to string, body []byte) error {
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("connexion au serveur SMTP %s: %w", addr, err)
+	}
+	if err := conn.SetDeadline(time.Now().Add(m.timeout)); err != nil {
+		conn.Close()
+		return fmt.Errorf("échéance de l'échange SMTP avec %s: %w", addr, err)
 	}
 
 	// TLS implicite : la session est chiffrée avant tout échange SMTP (port

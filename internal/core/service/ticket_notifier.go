@@ -106,7 +106,11 @@ func (n *TicketNotifier) checkBackend(ctx context.Context, id model.TicketBacken
 			continue
 		}
 		if start.Sub(m.FollowUp.CheckedAt) > followUpMaxAge {
-			n.logger.WarnContext(ctx, "suivi de ticket périmé, repris de l'état actuel", "backend", id, "ticket", m.Ref, "checked_at", m.FollowUp.CheckedAt)
+			// Sans date, le ticket n'a encore jamais été relevé : son demandeur l'a
+			// clos avant (cf. TicketService.SetStatus).
+			if !m.FollowUp.CheckedAt.IsZero() {
+				n.logger.WarnContext(ctx, "suivi de ticket périmé, repris de l'état actuel", "backend", id, "ticket", m.Ref, "checked_at", m.FollowUp.CheckedAt)
+			}
 			if err := n.mappings.SaveFollowUp(ctx, m.ID, m.FollowUp.StatusRevision, model.TicketFollowUp{}); err != nil {
 				return err
 			}

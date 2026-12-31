@@ -254,6 +254,10 @@ func (s *TicketService) AddComment(ctx context.Context, projectID model.ProjectI
 	return backend.AddComment(ctx, ref, model.NewComment{Body: appendRequesterMetadata(body, requester)})
 }
 
+// ownStatusTimeout borne chaque appel au backend que SetStatus poursuit même si
+// le demandeur quitte la page.
+const ownStatusTimeout = 15 * time.Second
+
 // SetStatus clôture ou rouvre le ticket. Un User peut clôturer ses propres
 // tickets mais jamais les rouvrir ; un Support peut les deux
 // (SPEC §Tickets, points 25-26).
@@ -283,7 +287,15 @@ func (s *TicketService) SetStatus(ctx context.Context, projectID model.ProjectID
 	// La suite ne dépend plus de la requête : abandonnée ici, elle laisserait un
 	// suivi contraire à l'état du ticket.
 	after := context.WithoutCancel(ctx)
-	if err := backend.SetStatus(ctx, ref, status); err != nil {
+	call, cancel := context.WithTimeout(after, ownStatusTimeout)
+	defer cancel()
+	if err := backend.SetStatus(call, ref, status); err != nil {
+		// Une réponse perdue n'est pas un refus : le changement a pu être appliqué.
+		check, cancel := context.WithTimeout(after, ownStatusTimeout)
+		defer cancel()
+		if ticket, getErr := backend.Get(check, ref); getErr == nil && ticket.Status == status {
+			previous = status
+		}
 		return errors.Join(err, s.mappings.SetKnownStatus(after, mapping.ID, previous))
 	}
 	// Répété : un relevé commencé pendant l'appel a pu lire le ticket avant le

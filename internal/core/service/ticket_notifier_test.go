@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +27,8 @@ type forge struct {
 	onList, onGet func()
 	// onSet s'exécute avant que le changement d'état ne prenne effet.
 	onSet func()
+	// lostReply fait échouer SetStatus alors que le changement a eu lieu.
+	lostReply bool
 }
 
 func (f *forge) Create(_ context.Context, t model.NewTicket) (*model.Ticket, error) {
@@ -63,7 +66,7 @@ func (f *forge) ListUpdatedSince(_ context.Context, since time.Time) ([]model.Ti
 	return refs, nil
 }
 
-func (f *forge) SetStatus(_ context.Context, ref model.TicketRef, status model.TicketStatus) error {
+func (f *forge) SetStatus(ctx context.Context, ref model.TicketRef, status model.TicketStatus) error {
 	if f.setErr != nil {
 		return f.setErr
 	}
@@ -72,7 +75,10 @@ func (f *forge) SetStatus(_ context.Context, ref model.TicketRef, status model.T
 		hook()
 	}
 	f.tickets[ref].Status, f.tickets[ref].UpdatedAt = status, time.Now()
-	return nil
+	if f.lostReply {
+		return context.DeadlineExceeded
+	}
+	return ctx.Err()
 }
 
 func (f *forge) comment(id, author, body string) {
@@ -217,6 +223,23 @@ func TestNotifierFailedOwnClosure(t *testing.T) {
 	}
 }
 
+// La page quittée ou la réponse de la forge perdue pendant l'appel n'empêchent
+// pas la clôture : le demandeur n'a toujours pas à en être prévenu.
+func TestNotifierInterruptedOwnClosure(t *testing.T) {
+	for _, lostReply := range []bool{false, true} {
+		b := newNotifierBench(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		b.forge.onSet, b.forge.lostReply = cancel, lostReply
+		if err := b.tickets.SetStatus(ctx, "p", b.requester, model.RoleUser, "7", model.TicketStatusClosed); (err != nil) != lostReply {
+			t.Errorf("réponse perdue %t : erreur = %v", lostReply, err)
+		}
+		if got := b.check(); len(got) != 0 {
+			t.Errorf("réponse perdue %t : courriels inattendus : %+v", lostReply, got)
+		}
+	}
+}
+
 // Le demandeur peut clore son ticket pendant un relevé, qui écrit ensuite un
 // suivi fondé sur ce qu'il a lu avant.
 func TestNotifierOwnClosureDuringCheck(t *testing.T) {
@@ -303,8 +326,10 @@ func TestNotifierOwnClosureUntracked(t *testing.T) {
 	if err := b.tickets.SetStatus(ctx, "p", b.requester, model.RoleUser, "7", model.TicketStatusClosed); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.check(); len(got) != 0 {
-		t.Fatalf("courriels = %+v", got)
+	var logs strings.Builder
+	b.notifier.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	if got := b.check(); len(got) != 0 || logs.Len() != 0 {
+		t.Fatalf("courriels = %+v, journal = %s", got, logs.String())
 	}
 	b.forge.comment("2", "Sacha", "Nouvelle réponse")
 	if got := b.check(); len(got) != 1 || len(got[0].Replies) != 1 || got[0].Closed {
