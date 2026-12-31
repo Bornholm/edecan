@@ -829,6 +829,13 @@
     init: function () {
       document.addEventListener("keydown", onKeydown, true);
       document.addEventListener("htmx:afterSettle", onSettle);
+      // Modifier la recherche annule l'attente, même à la souris (croix du
+      // champ, collage), sans passer par le clavier.
+      document.addEventListener("input", function (evt) {
+        if (evt.target.matches("[data-edc-search]")) {
+          openFirst = false;
+        }
+      });
     },
   });
 })();

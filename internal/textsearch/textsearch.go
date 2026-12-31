@@ -10,8 +10,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// Bornes d'une recherche : au delà, les mots supplémentaires n'affinent plus
-// rien et coûtent chacun un parcours des messages.
+// Bornes d'une recherche : chaque mot coûte un parcours des messages. Ceux au
+// delà de la borne sont ignorés, donc pas exigés des résultats.
 const (
 	maxQueryRunes = 200
 	maxWords      = 8
