@@ -17,6 +17,9 @@ func TestFormatWhen(t *testing.T) {
 		period, fr, en string
 	}{
 		{time.Date(2026, 1, 5, 0, 0, 0, 0, time.Local), periodToday, "00:00", "12:00 AM"},
+		// Horloges décalées : une date à venir est rangée avec aujourd'hui.
+		{time.Date(2026, 1, 5, 9, 5, 0, 0, time.Local), periodToday, "09:05", "9:05 AM"},
+		{time.Date(2026, 1, 6, 0, 10, 0, 0, time.Local), periodToday, "00:10", "12:10 AM"},
 		{time.Date(2026, 1, 4, 23, 59, 0, 0, time.Local), periodWeek, "dim. 4 janv.", "Sun, Jan 4"},
 		{time.Date(2025, 12, 29, 8, 0, 0, 0, time.Local), periodWeek, "lun. 29 déc.", "Mon, Dec 29"},
 		{time.Date(2025, 12, 28, 23, 0, 0, 0, time.Local), periodOlder, "28 déc. 2025", "Dec 28, 2025"},
@@ -35,7 +38,7 @@ func TestFormatWhen(t *testing.T) {
 		}
 	}
 	es := i18n.WithLanguage(context.Background(), language.Spanish)
-	if got := formatWhen(es, now, tests[1].at); got != "dom. 4 ene." {
+	if got := formatWhen(es, now, time.Date(2026, 1, 4, 12, 0, 0, 0, time.Local)); got != "dom. 4 ene." {
 		t.Errorf("es = %q", got)
 	}
 	// Une date du même an, hors des sept derniers jours, se passe de l'année.

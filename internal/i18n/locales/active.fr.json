@@ -64,6 +64,7 @@
   "chat.rename": "Renommer la session",
   "chat.rename_label": "Titre de la session",
   "chat.rename_submit": "Enregistrer",
+  "chat.rename_hint": "Saisissez au moins un caractère visible",
   "chat.rename_empty": "le titre ne peut pas être vide",
   "chat.delete_session": "Supprimer la session",
   "chat.delete_session_confirm": "Supprimer cette session ? Cette action est irréversible.",

@@ -64,6 +64,7 @@
   "chat.rename": "Renombrar la sesión",
   "chat.rename_label": "Título de la sesión",
   "chat.rename_submit": "Guardar",
+  "chat.rename_hint": "Escriba al menos un carácter visible",
   "chat.rename_empty": "el título no puede estar vacío",
   "chat.delete_session": "Eliminar la sesión",
   "chat.delete_session_confirm": "¿Eliminar esta sesión? Esta acción es irreversible.",

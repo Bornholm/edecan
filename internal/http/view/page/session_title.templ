@@ -83,6 +83,8 @@ templ SessionTitleEditor(projectSlug, sessionID, title, excerpt string) {
 			placeholder={ excerpt }
 			maxlength="120"
 			required
+			pattern=".*\S.*"
+			title={ i18n.T(ctx, "chat.rename_hint") }
 			aria-label={ i18n.T(ctx, "chat.rename_label") }
 			data-edc-autofocus
 		/>
