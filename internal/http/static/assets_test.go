@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -122,12 +123,41 @@ func TestStylesheetIsSelfContained(t *testing.T) {
 
 // Une couleur écrite en dur dans un composant échapperait aux thèmes.
 func TestComponentsUseColorTokens(t *testing.T) {
-	raw, err := files.ReadFile("css/components.css")
-	if err != nil {
-		t.Fatal(err)
+	hardcoded := regexp.MustCompile(`(?i)#[0-9a-f]{3,8}[\s;,)]|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|` +
+		`[:\s,(](?:white|black|gr[ae]y|silver|red|green|blue|navy|teal|cyan|yellow|orange|purple|pink|brown)\s*[;,)!]`)
+	for sample, want := range map[string]bool{
+		"a{color: White;}": true, "a{background:#fff}b{color:#ABC;}": true, "a{color:oklch(50% 0 0)}": true,
+		"a{border:1px solid black;}": true, "a{white-space:nowrap;color:var(--fg-1);background:transparent}": false,
+	} {
+		if got := hardcoded.MatchString(sample); got != want {
+			t.Errorf("motif sur %q : %v", sample, got)
+		}
 	}
-	for _, color := range regexp.MustCompile(`#[0-9a-fA-F]{3,8}[\s;,)]|(?:rgb|hsl)a?\(`).FindAllString(string(raw), -1) {
-		t.Errorf("couleur en dur dans components.css : %s", color)
+	// Les jetons, seuls à définir des couleurs, sont dans css/tokens.
+	sheets, err := fs.Glob(files, "css/*.css")
+	if err != nil || len(sheets) == 0 {
+		t.Fatal(sheets, err)
+	}
+	for _, sheet := range sheets {
+		raw, err := files.ReadFile(sheet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, color := range hardcoded.FindAllString(string(cssComment.ReplaceAll(raw, nil)), -1) {
+			t.Errorf("couleur en dur dans %s : %s", sheet, color)
+		}
+	}
+}
+
+func TestContentType(t *testing.T) {
+	for name, want := range map[string]string{
+		"a.woff2": "font/woff2", "a.woff": "font/woff", "a.ttf": "font/ttf", "a.otf": "font/otf",
+		"Logo.SVG": "image/svg+xml", "a.PNG": "image/png", "a.jpg": "image/jpeg", "a.jpeg": "image/jpeg", "a.webp": "image/webp",
+		"a.css": "text/css; charset=utf-8", "a.inconnu": "application/octet-stream",
+	} {
+		if got := contentType(name); got != want {
+			t.Errorf("contentType(%q) = %q, attendu %q", name, got, want)
+		}
 	}
 }
 
