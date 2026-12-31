@@ -19,6 +19,18 @@
     modules.push(module);
   };
 
+  // onContent exécute fn sur le contenu principal de la page, au chargement puis
+  // après chaque changement de conversation, qui le remplace sans recharger la
+  // page (cf. module navigation).
+  window.edc.onContent = function (fn) {
+    fn();
+    document.body.addEventListener("htmx:afterSwap", function (evt) {
+      if (evt.target.id === "edc-content") {
+        fn();
+      }
+    });
+  };
+
   function init() {
     for (const module of modules) {
       if (typeof module.init === "function") {
@@ -99,6 +111,7 @@
       document.body.addEventListener("htmx:afterSwap", onAfterSwap);
       // Fin de flux (event SSE « done ») : couper tout chrono résiduel.
       document.body.addEventListener("htmx:sseClose", stop);
+      window.edc.onContent(stop);
     },
   });
 })();
@@ -169,10 +182,12 @@
 
   window.edc.register("composer", {
     init: function () {
-      const input = document.querySelector(".edc-chat__composer-input");
-      if (input && hasKeyboard() && input.dataset.edcPlaceholderWide) {
-        input.setAttribute("placeholder", input.dataset.edcPlaceholderWide);
-      }
+      window.edc.onContent(function () {
+        const input = document.querySelector(".edc-chat__composer-input");
+        if (input && hasKeyboard() && input.dataset.edcPlaceholderWide) {
+          input.setAttribute("placeholder", input.dataset.edcPlaceholderWide);
+        }
+      });
       document.addEventListener("keydown", function (evt) {
         if (
           evt.key !== "Enter" ||
@@ -224,6 +239,7 @@
   const THRESHOLD = 80; // px de tolérance pour considérer « en bas »
   let scroller = null;
   let button = null;
+  let observer = null;
   // stick mémorise l'intention de l'utilisateur : suivre le bas de la
   // conversation. Il est mis à jour sur ses défilements, JAMAIS recalculé après
   // une mutation — car l'ajout d'un token éloigne le bas et ferait croire à
@@ -256,49 +272,59 @@
     }
   }
 
+  function mount() {
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
+    stick = true;
+    scroller = document.querySelector(".edc-chat__messages");
+    const messages = document.getElementById("messages");
+    if (!scroller || !messages) {
+      return;
+    }
+
+    button = document.createElement("button");
+    button.type = "button";
+    button.className = "edc-scroll-bottom";
+    button.setAttribute("aria-label", "Aller au dernier message");
+    button.innerHTML =
+      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"' +
+      ' stroke="currentColor" stroke-width="2" stroke-linecap="round"' +
+      ' stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M12 5v14M19 12l-7 7-7-7"></path></svg>' +
+      "<span>Nouveaux messages</span>";
+    button.addEventListener("click", function () {
+      stick = true;
+      toBottom();
+      showButton(false);
+    });
+    scroller.appendChild(button);
+
+    // Au chargement : afficher d'emblée le dernier message.
+    toBottom();
+
+    observer = new MutationObserver(onMutation);
+    observer.observe(messages, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+
+    // Le défilement de l'utilisateur (re)définit l'intention : collé au bas =
+    // on suit, remonté = on s'arrête. Un scroll programmatique (toBottom) se
+    // termine en bas, donc préserve stick=true.
+    scroller.addEventListener("scroll", function () {
+      stick = atBottom();
+      if (stick) {
+        showButton(false);
+      }
+    });
+  }
+
   window.edc.register("autoscroll", {
     init: function () {
-      scroller = document.querySelector(".edc-chat__messages");
-      const messages = document.getElementById("messages");
-      if (!scroller || !messages) {
-        return;
-      }
-
-      button = document.createElement("button");
-      button.type = "button";
-      button.className = "edc-scroll-bottom";
-      button.setAttribute("aria-label", "Aller au dernier message");
-      button.innerHTML =
-        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"' +
-        ' stroke="currentColor" stroke-width="2" stroke-linecap="round"' +
-        ' stroke-linejoin="round" aria-hidden="true">' +
-        '<path d="M12 5v14M19 12l-7 7-7-7"></path></svg>' +
-        "<span>Nouveaux messages</span>";
-      button.addEventListener("click", function () {
-        stick = true;
-        toBottom();
-        showButton(false);
-      });
-      scroller.appendChild(button);
-
-      // Au chargement : afficher d'emblée le dernier message.
-      toBottom();
-
-      new MutationObserver(onMutation).observe(messages, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-      });
-
-      // Le défilement de l'utilisateur (re)définit l'intention : collé au bas =
-      // on suit, remonté = on s'arrête. Un scroll programmatique (toBottom) se
-      // termine en bas, donc préserve stick=true.
-      scroller.addEventListener("scroll", function () {
-        stick = atBottom();
-        if (stick) {
-          showButton(false);
-        }
-      });
+      window.edc.onContent(mount);
     },
   });
 })();
@@ -834,6 +860,127 @@
       document.addEventListener("input", function (evt) {
         if (evt.target.matches("[data-edc-search]")) {
           openFirst = false;
+        }
+      });
+    },
+  });
+})();
+
+// ── Module navigation : changer de conversation sans recharger la page ───────
+//
+// Un lien de session du rail ne remplace que le contenu principal (hx-boost,
+// cf. page.ChatContent). Pour que le changement paraisse immédiat, la session
+// visée est marquée dans la liste dès le clic, et sa réponse demandée dès le
+// survol : le navigateur la garde quelques secondes, le clic la trouve en cache.
+(function () {
+  "use strict";
+
+  const HOVER_MS = 65; // écarte un simple passage de la souris sur la liste
+  const PREFETCH_TTL_MS = 5000; // aligné sur le max-age du serveur
+  const prefetched = new Map();
+  let hover = null;
+
+  function link(evt) {
+    return evt.target.closest ? evt.target.closest("a[data-edc-session]") : null;
+  }
+
+  function isActive(a) {
+    return a.getAttribute("aria-current") === "page";
+  }
+
+  function prefetch(a) {
+    const saveData = navigator.connection && navigator.connection.saveData;
+    const last = prefetched.get(a.href);
+    if (saveData || isActive(a) || (last && Date.now() - last < PREFETCH_TTL_MS)) {
+      return;
+    }
+    prefetched.set(a.href, Date.now());
+    // « reload » : ne jamais resservir une réponse antérieure à ce survol.
+    fetch(a.href, {
+      cache: "reload",
+      headers: { "HX-Request": "true", "HX-Boosted": "true", "X-Edc-Prefetch": "1" },
+    }).catch(function () {
+      prefetched.delete(a.href);
+    });
+  }
+
+  function markActive(path) {
+    document.querySelectorAll("a[data-edc-session]").forEach(function (a) {
+      const active = a.getAttribute("href") === path;
+      a.closest(".edc-session-item").classList.toggle("edc-session-item--active", active);
+      if (active) {
+        a.setAttribute("aria-current", "page");
+      } else {
+        a.removeAttribute("aria-current");
+      }
+    });
+  }
+
+  function content(evt) {
+    const target = evt.detail && evt.detail.target;
+    return target && target.id === "edc-content" ? target : null;
+  }
+
+  window.edc.register("navigation", {
+    init: function () {
+      document.addEventListener("pointerover", function (evt) {
+        const a = link(evt);
+        window.clearTimeout(hover);
+        if (a && evt.pointerType === "mouse") {
+          hover = window.setTimeout(prefetch, HOVER_MS, a);
+        }
+      });
+      document.addEventListener("pointerdown", function (evt) {
+        const a = link(evt);
+        if (a && evt.button === 0) {
+          prefetch(a);
+        }
+      });
+
+      document.body.addEventListener("htmx:beforeRequest", function (evt) {
+        const target = content(evt);
+        if (target) {
+          target.setAttribute("aria-busy", "true");
+          if (evt.detail.requestConfig.verb === "get") {
+            markActive(evt.detail.pathInfo.requestPath);
+          }
+        }
+      });
+      // Tout ce qui n'est pas le fragment attendu (session expirée, redirigée
+      // vers la connexion ; conversation supprimée ailleurs ; panne) relève
+      // d'une vraie page : on y va.
+      document.body.addEventListener("htmx:beforeSwap", function (evt) {
+        if (!content(evt) || evt.detail.xhr.getResponseHeader("X-Edc-Fragment")) {
+          return;
+        }
+        evt.detail.shouldSwap = false;
+        if (evt.detail.requestConfig.verb === "get") {
+          window.location.href = evt.detail.pathInfo.requestPath;
+        } else {
+          window.location.reload();
+        }
+      });
+      document.body.addEventListener("htmx:sendError", function (evt) {
+        if (content(evt)) {
+          window.location.href = evt.detail.pathInfo.requestPath;
+        }
+      });
+      // Les résultats d'une recherche en cours restent affichés.
+      document.body.addEventListener("htmx:oobBeforeSwap", function (evt) {
+        const field = document.querySelector("[data-edc-search]");
+        if (evt.detail.target.id === "session-list" && field && field.value.trim()) {
+          evt.detail.shouldSwap = false;
+        }
+      });
+      document.body.addEventListener("htmx:afterSwap", function (evt) {
+        if (evt.target.id !== "edc-content") {
+          return;
+        }
+        evt.target.removeAttribute("aria-busy");
+        prefetched.clear();
+        const input = document.querySelector(".edc-chat__composer-input");
+        if (input && window.matchMedia("(pointer: fine)").matches) {
+          input.focus({ preventScroll: true });
         }
       });
     },

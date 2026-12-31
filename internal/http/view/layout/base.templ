@@ -50,6 +50,13 @@ templ Base(title string) {
 			if theme := static.ThemeStylesheet(); theme != "" {
 				<link rel="stylesheet" href={ theme }/>
 			}
+			// Pas d'historique htmx : il garderait le contenu des conversations dans le
+			// stockage du navigateur. Un retour en arrière recharge la page.
+			//
+			// Pas de délai non plus avant d'activer le contenu inséré (20 ms par
+			// défaut) : un message envoyé entre-temps partirait par la soumission
+			// native du formulaire, et serait perdu.
+			<meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"defaultSettleDelay":0}'/>
 			// `defer` conserve l'ordre d'exécution (htmx, puis son extension, puis
 			// app.js) sans bloquer l'affichage de la page. htmx n'initialise le
 			// document qu'à DOMContentLoaded, donc une fois l'extension enregistrée.

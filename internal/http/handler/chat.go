@@ -108,27 +108,19 @@ func (h *Handlers) ChatHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Un projet chat-only n'a pas de tickets : on n'appelle pas le backend.
-	var activeTicketCount int
-	if project.HasTicketBackend() {
-		cards, err := h.ticketCards(ctx, slug, project, user, role, "")
-		if err != nil {
-			writeServiceError(w, r, err)
-			return
-		}
-		activeTicketCount = countActiveTickets(cards)
-	}
+	activeTicketCount, ticketCountPending := h.ticketBadge(project, user, role)
 
 	render(w, r, page.Chat(page.ChatProps{
-		ProjectSlug:       slug,
-		ProjectName:       project.Name,
-		UserDisplayName:   user.DisplayName,
-		UserRoleLabel:     userRoleLabel(ctx, role, project.Name),
-		Projects:          h.projectOptions(user),
-		Sessions:          buildSessionEntries(ctx, sessions, ""),
-		HasTickets:        project.HasTicketBackend(),
-		HasHomepage:       h.hasHomepage(project, user),
-		ActiveTicketCount: activeTicketCount,
+		ProjectSlug:        slug,
+		ProjectName:        project.Name,
+		UserDisplayName:    user.DisplayName,
+		UserRoleLabel:      userRoleLabel(ctx, role, project.Name),
+		Projects:           h.projectOptions(user),
+		Sessions:           buildSessionEntries(ctx, sessions, ""),
+		HasTickets:         project.HasTicketBackend(),
+		HasHomepage:        h.hasHomepage(project, user),
+		ActiveTicketCount:  activeTicketCount,
+		TicketCountPending: ticketCountPending,
 	}))
 }
 
@@ -221,16 +213,7 @@ func (h *Handlers) SessionView(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, r, err)
 		return
 	}
-	// Un projet chat-only n'a pas de tickets : on n'appelle pas le backend.
-	var activeTicketCount int
-	if project.HasTicketBackend() {
-		cards, err := h.ticketCards(ctx, slug, project, user, role, "")
-		if err != nil {
-			writeServiceError(w, r, err)
-			return
-		}
-		activeTicketCount = countActiveTickets(cards)
-	}
+	activeTicketCount, ticketCountPending := h.ticketBadge(project, user, role)
 
 	entries := buildSessionEntries(ctx, sessions, sessionIDStr)
 	var current page.SessionEntry
@@ -240,20 +223,47 @@ func (h *Handlers) SessionView(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	render(w, r, page.Chat(page.ChatProps{
-		ProjectSlug:       slug,
-		ProjectName:       project.Name,
-		UserDisplayName:   user.DisplayName,
-		UserRoleLabel:     userRoleLabel(ctx, role, project.Name),
-		Projects:          h.projectOptions(user),
-		Sessions:          entries,
-		HasTickets:        project.HasTicketBackend(),
-		HasHomepage:       h.hasHomepage(project, user),
-		ActiveTicketCount: activeTicketCount,
-		CanAttach:         h.ChatService.AttachmentsEnabled(),
-		CurrentSession:    &current,
-		Messages:          buildMessageProps(ctx, messages, user.DisplayName, slug, sessionIDStr, current.TicketRef == ""),
-	}))
+	props := page.ChatProps{
+		ProjectSlug:        slug,
+		ProjectName:        project.Name,
+		UserDisplayName:    user.DisplayName,
+		UserRoleLabel:      userRoleLabel(ctx, role, project.Name),
+		Projects:           h.projectOptions(user),
+		Sessions:           entries,
+		HasTickets:         project.HasTicketBackend(),
+		HasHomepage:        h.hasHomepage(project, user),
+		ActiveTicketCount:  activeTicketCount,
+		TicketCountPending: ticketCountPending,
+		CanAttach:          h.ChatService.AttachmentsEnabled(),
+		CurrentSession:     &current,
+		Messages:           buildMessageProps(ctx, messages, user.DisplayName, slug, sessionIDStr, current.TicketRef == ""),
+	}
+	if boosted(w, r) {
+		render(w, r, page.ChatContent(props))
+		return
+	}
+	render(w, r, page.Chat(props))
+}
+
+// boosted indique si la requête vient d'un lien du rail, qui n'attend que le
+// contenu à remplacer (cf. page.ChatContent), et pose les en-têtes de cette
+// réponse partielle.
+func boosted(w http.ResponseWriter, r *http.Request) bool {
+	h := w.Header()
+	// La même adresse a deux représentations. Sans Vary, un retour en arrière
+	// pourrait afficher le fragment mis en cache à la place de la page.
+	h.Add("Vary", "HX-Boosted")
+	if r.Header.Get("HX-Boosted") != "true" {
+		return false
+	}
+	h.Set("X-Edc-Fragment", "content")
+	h.Set("Cache-Control", "no-store")
+	// Demandée au survol du lien, la réponse sert au clic qui suit ; au delà de
+	// quelques secondes, elle est considérée périmée.
+	if r.Header.Get("X-Edc-Prefetch") != "" {
+		h.Set("Cache-Control", "private, max-age=5")
+	}
+	return true
 }
 
 // PostMessage persiste le message User et retourne le fragment HTMX :

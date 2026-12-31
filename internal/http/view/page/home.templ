@@ -18,6 +18,8 @@ type HomeProps struct {
 	Content           string
 	HasTickets        bool
 	ActiveTicketCount int
+	// TicketCountPending : cf. layout.ShellProps.
+	TicketCountPending bool
 }
 
 func renderHomepage(content string) string {
@@ -44,6 +46,7 @@ templ Home(props HomeProps) {
 		HasHomepage:       true,
 		HasTickets:        props.HasTickets,
 		ActiveTicketCount: props.ActiveTicketCount,
+		TicketCountPending: props.TicketCountPending,
 	}) {
 		<div class="edc-home">
 			<div class="edc-home__inner edc-prose">

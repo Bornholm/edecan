@@ -75,25 +75,17 @@ func (h *Handlers) ProjectHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Un projet chat-only n'a pas de tickets : on n'appelle pas le backend.
-	var activeTicketCount int
-	if project.HasTicketBackend() {
-		cards, err := h.ticketCards(ctx, slug, project, user, role, "")
-		if err != nil {
-			writeServiceError(w, r, err)
-			return
-		}
-		activeTicketCount = countActiveTickets(cards)
-	}
+	activeTicketCount, ticketCountPending := h.ticketBadge(project, user, role)
 
 	render(w, r, page.Home(page.HomeProps{
-		ProjectSlug:       slug,
-		ProjectName:       project.Name,
-		UserDisplayName:   user.DisplayName,
-		UserRoleLabel:     userRoleLabel(ctx, role, project.Name),
-		Projects:          h.projectOptions(user),
-		Content:           content,
-		HasTickets:        project.HasTicketBackend(),
-		ActiveTicketCount: activeTicketCount,
+		ProjectSlug:        slug,
+		ProjectName:        project.Name,
+		UserDisplayName:    user.DisplayName,
+		UserRoleLabel:      userRoleLabel(ctx, role, project.Name),
+		Projects:           h.projectOptions(user),
+		Content:            content,
+		HasTickets:         project.HasTicketBackend(),
+		ActiveTicketCount:  activeTicketCount,
+		TicketCountPending: ticketCountPending,
 	}))
 }

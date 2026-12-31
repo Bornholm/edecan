@@ -26,6 +26,8 @@ type HomeProps struct {
 	Content           string
 	HasTickets        bool
 	ActiveTicketCount int
+	// TicketCountPending : cf. layout.ShellProps.
+	TicketCountPending bool
 }
 
 func renderHomepage(content string) string {
@@ -88,7 +90,7 @@ func Home(props HomeProps) templ.Component {
 			var templ_7745c5c3_Var3 templ.SafeURL
 			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinURLErrs(templ.SafeURL("/projects/" + props.ProjectSlug + "/chat"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/view/page/home.templ`, Line: 53, Col: 123}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/view/page/home.templ`, Line: 56, Col: 123}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 			if templ_7745c5c3_Err != nil {
@@ -101,7 +103,7 @@ func Home(props HomeProps) templ.Component {
 			var templ_7745c5c3_Var4 string
 			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(ctx, "home.go_to_chat"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/view/page/home.templ`, Line: 57, Col: 37}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/view/page/home.templ`, Line: 60, Col: 37}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 			if templ_7745c5c3_Err != nil {
@@ -114,16 +116,17 @@ func Home(props HomeProps) templ.Component {
 			return nil
 		})
 		templ_7745c5c3_Err = layout.Shell(layout.ShellProps{
-			Title:             props.ProjectName,
-			UserDisplayName:   props.UserDisplayName,
-			UserRoleLabel:     props.UserRoleLabel,
-			ProjectName:       props.ProjectName,
-			ProjectSlug:       props.ProjectSlug,
-			Projects:          props.Projects,
-			ActiveNav:         "home",
-			HasHomepage:       true,
-			HasTickets:        props.HasTickets,
-			ActiveTicketCount: props.ActiveTicketCount,
+			Title:              props.ProjectName,
+			UserDisplayName:    props.UserDisplayName,
+			UserRoleLabel:      props.UserRoleLabel,
+			ProjectName:        props.ProjectName,
+			ProjectSlug:        props.ProjectSlug,
+			Projects:           props.Projects,
+			ActiveNav:          "home",
+			HasHomepage:        true,
+			HasTickets:         props.HasTickets,
+			ActiveTicketCount:  props.ActiveTicketCount,
+			TicketCountPending: props.TicketCountPending,
 		}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err

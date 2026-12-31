@@ -47,6 +47,9 @@ type ShellProps struct {
 	// Tickets), jamais lors d'un fragment htmx (ex. PostMessage), pour ne
 	// pas multiplier les appels au backend de tickets à chaque message.
 	ActiveTicketCount int
+	// TicketCountPending indique que ce nombre n'est pas encore connu : la page
+	// le demande une fois affichée.
+	TicketCountPending bool
 	// Sidebar est le contenu de la liste contextuelle du rail (sessions pour
 	// le chat, tickets pour les tickets).
 	Sidebar templ.Component
@@ -190,8 +193,10 @@ templ Shell(props ShellProps) {
 									<path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
 								</svg>
 								<span class="edc-rail__navitem-label">{ i18n.T(ctx, "nav.tickets") }</span>
-								if props.ActiveTicketCount > 0 {
-									<span class="edc-rail__navitem-badge">{ strconv.Itoa(props.ActiveTicketCount) }</span>
+								if props.TicketCountPending {
+									<span hidden hx-get={ "/projects/" + props.ProjectSlug + "/tickets/count" } hx-trigger="load" hx-swap="outerHTML"></span>
+								} else {
+									@TicketBadge(props.ActiveTicketCount)
 								}
 							</a>
 						}
@@ -219,7 +224,9 @@ templ Shell(props ShellProps) {
 					</form>
 				</div>
 			</aside>
-			<div class="edc-app__content">
+			// Remplacé seul lors d'un changement de conversation (cf. page.ChatContent
+			// et app.js, module navigation) : le rail reste en place.
+			<div class="edc-app__content" id="edc-content">
 				{ children... }
 			</div>
 			<div id="modal-root"></div>
@@ -241,5 +248,12 @@ templ BrandLogo(class string, iconSize int) {
 				<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"></path>
 			</svg>
 		</span>
+	}
+}
+
+// TicketBadge est la pastille du nombre de tickets actifs, absente s'il est nul.
+templ TicketBadge(count int) {
+	if count > 0 {
+		<span class="edc-rail__navitem-badge">{ strconv.Itoa(count) }</span>
 	}
 }

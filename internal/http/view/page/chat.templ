@@ -48,6 +48,8 @@ type ChatProps struct {
 	// « Transformer en ticket » sont masquées (cf. model.Project.HasTicketBackend).
 	HasTickets        bool
 	ActiveTicketCount int
+	// TicketCountPending : cf. layout.ShellProps.
+	TicketCountPending bool
 	// HasHomepage indique que le projet a une page d'accueil pour cet
 	// utilisateur (cf. layout.ShellProps.HasHomepage).
 	HasHomepage bool
@@ -90,7 +92,13 @@ func composerEncoding(canAttach bool) string {
 templ chatSidebar(props ChatProps) {
 	<div class="edc-rail__list-heading">
 		<span>{ i18n.T(ctx, "nav.sessions") }</span>
-		<form method="post" action={ templ.SafeURL("/projects/" + props.ProjectSlug + "/chat/sessions") }>
+		<form
+			method="post"
+			action={ templ.SafeURL("/projects/" + props.ProjectSlug + "/chat/sessions") }
+			hx-boost="true"
+			hx-target="#edc-content"
+			hx-swap="innerHTML show:none"
+		>
 			<button type="submit" class="edc-rail__list-add" aria-label={ i18n.T(ctx, "chat.new_session") }>
 				<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 					<path d="M12 5v14M5 12h14"></path>
@@ -98,10 +106,8 @@ templ chatSidebar(props ChatProps) {
 			</button>
 		</form>
 	</div>
-	if len(props.Sessions) > 0 {
-		@sessionSearch(props.ProjectSlug, props.CurrentSession)
-	}
-	<div id="session-list">
+	@sessionSearch(props.ProjectSlug)
+	<div id="session-list" hx-target="#edc-content" hx-swap="innerHTML show:none" hx-sync="this:replace">
 		@SessionList(props.ProjectSlug, props.Sessions)
 	</div>
 }
@@ -121,196 +127,212 @@ templ Chat(props ChatProps) {
 		HasTickets:        props.HasTickets,
 		HasHomepage:       props.HasHomepage,
 		ActiveTicketCount: props.ActiveTicketCount,
+		TicketCountPending: props.TicketCountPending,
 		Sidebar:           chatSidebar(props),
 	}) {
-		if props.CurrentSession == nil {
-			<div class="edc-empty">
-				<div class="edc-empty__icon">
-					<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-						<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"></path>
-					</svg>
-				</div>
-				<div class="edc-empty__title">{ i18n.T(ctx, "chat.empty_title") }</div>
-				<div class="edc-empty__subtitle">{ i18n.T(ctx, "chat.empty_subtitle") }</div>
-				<form method="post" action={ templ.SafeURL("/projects/" + props.ProjectSlug + "/chat/sessions") }>
-					<button type="submit" class="edc-btn edc-btn--primary-subtle edc-btn--sm" style="margin-top:4px;">
-						<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-							<path d="M12 5v14M5 12h14"></path>
-						</svg>
-						{ i18n.T(ctx, "chat.new_session") }
-					</button>
-				</form>
-				// Sur petit écran la liste des sessions est repliée dans le tiroir :
-				// sans ce raccourci, l'invitation ci-dessus désigne un panneau
-				// invisible.
-				<button type="button" class="edc-btn edc-btn--secondary edc-btn--sm edc-mobile-only" data-edc-rail-toggle aria-controls="edc-rail" aria-expanded="false">
-					<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-						<path d="M3 6h18M3 12h18M3 18h18"></path>
-					</svg>
-					{ i18n.T(ctx, "chat.view_sessions") }
-				</button>
+		@chatMain(props)
+	}
+}
+
+// ChatContent est la réponse à un changement de conversation depuis le rail : le
+// contenu principal, le titre de l'onglet et la liste des sessions — dont
+// l'ordre et les dates ont pu changer. Le reste de la page est conservé.
+templ ChatContent(props ChatProps) {
+	<title>{ chatTitle(ctx, props.CurrentSession) } · { layout.BrandTitle }</title>
+	@chatMain(props)
+	<div id="session-list" hx-swap-oob="innerHTML">
+		@SessionList(props.ProjectSlug, props.Sessions)
+	</div>
+}
+
+templ chatMain(props ChatProps) {
+	if props.CurrentSession == nil {
+		<div class="edc-empty">
+			<div class="edc-empty__icon">
+				<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+					<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"></path>
+				</svg>
 			</div>
-		} else {
-			<div class="edc-chat">
-				<div class="edc-chat-header">
-					<div class="edc-chat-header__inner">
-						<div class="edc-chat-header__main">
-							@SessionTitle(props.ProjectSlug, props.CurrentSession.ID, props.CurrentSession.Title)
-							if props.CurrentSession.Untitled {
-								@autoTitle(props.ProjectSlug, props.CurrentSession.ID, len(props.Messages) > 0)
+			<div class="edc-empty__title">{ i18n.T(ctx, "chat.empty_title") }</div>
+			<div class="edc-empty__subtitle">{ i18n.T(ctx, "chat.empty_subtitle") }</div>
+			<form method="post" action={ templ.SafeURL("/projects/" + props.ProjectSlug + "/chat/sessions") }>
+				<button type="submit" class="edc-btn edc-btn--primary-subtle edc-btn--sm" style="margin-top:4px;">
+					<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+						<path d="M12 5v14M5 12h14"></path>
+					</svg>
+					{ i18n.T(ctx, "chat.new_session") }
+				</button>
+			</form>
+			// Sur petit écran la liste des sessions est repliée dans le tiroir :
+			// sans ce raccourci, l'invitation ci-dessus désigne un panneau
+			// invisible.
+			<button type="button" class="edc-btn edc-btn--secondary edc-btn--sm edc-mobile-only" data-edc-rail-toggle aria-controls="edc-rail" aria-expanded="false">
+				<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+					<path d="M3 6h18M3 12h18M3 18h18"></path>
+				</svg>
+				{ i18n.T(ctx, "chat.view_sessions") }
+			</button>
+		</div>
+	} else {
+		<div class="edc-chat">
+			<div class="edc-chat-header">
+				<div class="edc-chat-header__inner">
+					<div class="edc-chat-header__main">
+						@SessionTitle(props.ProjectSlug, props.CurrentSession.ID, props.CurrentSession.Title)
+						if props.CurrentSession.Untitled {
+							@autoTitle(props.ProjectSlug, props.CurrentSession.ID, len(props.Messages) > 0)
+						}
+						<div class="edc-chat-header__sub">
+							// Sur petit écran, l'indicateur « Agent actif » est masqué (CSS) :
+							// il coûte une ligne entière sans rien apprendre à l'utilisateur,
+							// alors que le lien vers le ticket, lui, reste affiché.
+							<span class="edc-chat-header__status">
+								<span class="edc-chat-header__status-dot"></span>
+								<span>{ i18n.T(ctx, "chat.agent_active") }</span>
+							</span>
+							if props.CurrentSession.TicketRef != "" {
+								<a class="edc-chat-header__ticket-link" href={ templ.SafeURL("/projects/" + props.ProjectSlug + "/tickets/" + props.CurrentSession.TicketRef) }>
+									{ i18n.T(ctx, "chat.ticket_link", "Ref", props.CurrentSession.TicketRef) }
+								</a>
 							}
-							<div class="edc-chat-header__sub">
-								// Sur petit écran, l'indicateur « Agent actif » est masqué (CSS) :
-								// il coûte une ligne entière sans rien apprendre à l'utilisateur,
-								// alors que le lien vers le ticket, lui, reste affiché.
-								<span class="edc-chat-header__status">
-									<span class="edc-chat-header__status-dot"></span>
-									<span>{ i18n.T(ctx, "chat.agent_active") }</span>
-								</span>
-								if props.CurrentSession.TicketRef != "" {
-									<a class="edc-chat-header__ticket-link" href={ templ.SafeURL("/projects/" + props.ProjectSlug + "/tickets/" + props.CurrentSession.TicketRef) }>
-										{ i18n.T(ctx, "chat.ticket_link", "Ref", props.CurrentSession.TicketRef) }
-									</a>
-								}
-							</div>
 						</div>
-						// Un seul jeu d'actions, présenté différemment selon la largeur :
-						// aligné dans l'en-tête sur grand écran, replié derrière le bouton
-						// « ⋯ » sur mobile (bascule en CSS, ouverture par app.js module menu).
-						<div class="edc-chat-header__tools" data-edc-menu>
+					</div>
+					// Un seul jeu d'actions, présenté différemment selon la largeur :
+					// aligné dans l'en-tête sur grand écran, replié derrière le bouton
+					// « ⋯ » sur mobile (bascule en CSS, ouverture par app.js module menu).
+					<div class="edc-chat-header__tools" data-edc-menu>
+						<button
+							type="button"
+							class="edc-chat-header__more"
+							data-edc-menu-toggle
+							aria-haspopup="true"
+							aria-expanded="false"
+							aria-label={ i18n.T(ctx, "chat.session_actions") }
+						>
+							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+								<path d="M12 5h.01M12 12h.01M12 19h.01"></path>
+							</svg>
+						</button>
+						<div class="edc-chat-header__actions">
 							<button
+								class="edc-btn edc-btn--secondary edc-btn--sm"
 								type="button"
-								class="edc-chat-header__more"
-								data-edc-menu-toggle
-								aria-haspopup="true"
-								aria-expanded="false"
-								aria-label={ i18n.T(ctx, "chat.session_actions") }
+								hx-post={ string(templ.SafeURL(sessionHref(props.ProjectSlug, props.CurrentSession.ID) + "/share")) }
+								hx-target="#modal-root"
+								hx-swap="innerHTML"
 							>
-								<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-									<path d="M12 5h.01M12 12h.01M12 19h.01"></path>
+								<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+									<path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"></path>
+									<path d="M16 6l-4-4-4 4M12 2v13"></path>
 								</svg>
+								{ i18n.T(ctx, "chat.share") }
 							</button>
-							<div class="edc-chat-header__actions">
+							if props.HasTickets && props.CurrentSession.TicketRef == "" {
 								<button
-									class="edc-btn edc-btn--secondary edc-btn--sm"
+									class="edc-btn edc-btn--primary-subtle edc-btn--sm"
 									type="button"
-									hx-post={ string(templ.SafeURL(sessionHref(props.ProjectSlug, props.CurrentSession.ID) + "/share")) }
+									hx-get={ string(templ.SafeURL(sessionHref(props.ProjectSlug, props.CurrentSession.ID) + "/handover/modal")) }
 									hx-target="#modal-root"
 									hx-swap="innerHTML"
 								>
-									<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-										<path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"></path>
-										<path d="M16 6l-4-4-4 4M12 2v13"></path>
-									</svg>
-									{ i18n.T(ctx, "chat.share") }
+									{ i18n.T(ctx, "handover.title") }
 								</button>
-								if props.HasTickets && props.CurrentSession.TicketRef == "" {
-									<button
-										class="edc-btn edc-btn--primary-subtle edc-btn--sm"
-										type="button"
-										hx-get={ string(templ.SafeURL(sessionHref(props.ProjectSlug, props.CurrentSession.ID) + "/handover/modal")) }
-										hx-target="#modal-root"
-										hx-swap="innerHTML"
-									>
-										{ i18n.T(ctx, "handover.title") }
-									</button>
-								}
-							</div>
+							}
 						</div>
 					</div>
 				</div>
-				<div class="edc-chat__messages">
-					<div id="messages" class="edc-chat__messages-inner">
-						for _, m := range props.Messages {
-							@component.ChatMessage(m)
-						}
-					</div>
-				</div>
-				<div class="edc-chat__composer-wrap">
-					<div class="edc-chat__composer-inner">
-						// hx-on::after-request teste la cible : les événements htmx
-						// bouillonnent, et sans ce filtre la requête du bouton d'arrêt —
-						// qui vit dans ce formulaire — viderait la saisie en cours.
-						// hx-encoding décide du transport : sans multipart, htmx sérialise
-						// le formulaire en urlencoded et les fichiers sélectionnés
-						// n'arriveraient jamais au serveur (cf. composerEncoding).
-						<form
-							class="edc-chat__composer"
-							hx-post={ string(templ.SafeURL(sessionHref(props.ProjectSlug, props.CurrentSession.ID) + "/messages")) }
-							hx-target="#messages"
-							hx-swap="beforeend"
-							hx-encoding={ composerEncoding(props.CanAttach) }
-							hx-on::after-request="if (event.target === this) this.reset()"
-						>
-							if props.CanAttach {
-								// Fichiers sélectionnés mais pas encore envoyés : la liste est
-								// tenue par app.js (module attach), qui est aussi l'autorité sur
-								// le contenu de l'input — le retrait d'un fichier passe par un
-								// DataTransfer reconstruit, seule façon de modifier une
-								// sélection de fichiers.
-								<div class="edc-composer-files" data-edc-file-list hidden></div>
-								<input
-									type="file"
-									name="attachments"
-									id="composer-files"
-									class="edc-composer-files__input"
-									multiple
-									data-edc-file-input
-								/>
-								<label class="edc-chat__composer-attach" for="composer-files" title={ i18n.T(ctx, "chat.attach") } aria-label={ i18n.T(ctx, "chat.attach") }>
-									<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-										<path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"></path>
-									</svg>
-								</label>
-							}
-							// Le placeholder court est celui du mobile ; app.js (module
-							// composer) lui substitue data-edc-placeholder-wide sur les
-							// pointeurs fins, où « Entrée pour envoyer » s'applique et où la
-							// place ne manque pas. L'envoi au clavier est lui aussi géré par
-							// app.js : sur un clavier virtuel, Entrée doit rester un retour à
-							// la ligne.
-							//
-							// « required » n'est posé que lorsque rien ne peut accompagner le
-							// texte : un envoi réduit à des fichiers est légitime, et app.js
-							// (module attach) lève puis repose l'attribut selon la sélection.
-							<textarea
-								id="composer-input"
-								name="content"
-								rows="1"
-								class="edc-chat__composer-input"
-								placeholder={ i18n.T(ctx, "chat.composer_placeholder") }
-								data-edc-placeholder-wide={ i18n.T(ctx, "chat.composer_placeholder_wide") }
-								required
-							></textarea>
-							<button type="submit" class="edc-chat__composer-send" aria-label={ i18n.T(ctx, "chat.send") }>
-								<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-									<path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path>
-								</svg>
-							</button>
-							// Bouton d'arrêt, substitué au bouton d'envoi pendant la
-							// génération (bascule en CSS sur .edc-chat__composer--busy, posée
-							// par app.js module composer). Il prend la place de l'envoi
-							// plutôt que de s'y ajouter : les deux ne sont jamais pertinents
-							// en même temps. La requête n'attend aucun contenu en retour —
-							// c'est le flux SSE qui se referme et débloque le composer.
-							<button
-								type="button"
-								class="edc-chat__composer-stop"
-								data-edc-stop
-								hx-post={ string(templ.SafeURL(sessionHref(props.ProjectSlug, props.CurrentSession.ID) + "/stop")) }
-								hx-swap="none"
-								aria-label={ i18n.T(ctx, "chat.stop") }
-								title={ i18n.T(ctx, "chat.stop") }
-							>
-								<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-									<rect x="6" y="6" width="12" height="12" rx="2"></rect>
-								</svg>
-							</button>
-						</form>
-					</div>
+			</div>
+			<div class="edc-chat__messages">
+				<div id="messages" class="edc-chat__messages-inner">
+					for _, m := range props.Messages {
+						@component.ChatMessage(m)
+					}
 				</div>
 			</div>
-		}
+			<div class="edc-chat__composer-wrap">
+				<div class="edc-chat__composer-inner">
+					// hx-on::after-request teste la cible : les événements htmx
+					// bouillonnent, et sans ce filtre la requête du bouton d'arrêt —
+					// qui vit dans ce formulaire — viderait la saisie en cours.
+					// hx-encoding décide du transport : sans multipart, htmx sérialise
+					// le formulaire en urlencoded et les fichiers sélectionnés
+					// n'arriveraient jamais au serveur (cf. composerEncoding).
+					<form
+						class="edc-chat__composer"
+						hx-post={ string(templ.SafeURL(sessionHref(props.ProjectSlug, props.CurrentSession.ID) + "/messages")) }
+						hx-target="#messages"
+						hx-swap="beforeend"
+						hx-encoding={ composerEncoding(props.CanAttach) }
+						hx-on::after-request="if (event.target === this) this.reset()"
+					>
+						if props.CanAttach {
+							// Fichiers sélectionnés mais pas encore envoyés : la liste est
+							// tenue par app.js (module attach), qui est aussi l'autorité sur
+							// le contenu de l'input — le retrait d'un fichier passe par un
+							// DataTransfer reconstruit, seule façon de modifier une
+							// sélection de fichiers.
+							<div class="edc-composer-files" data-edc-file-list hidden></div>
+							<input
+								type="file"
+								name="attachments"
+								id="composer-files"
+								class="edc-composer-files__input"
+								multiple
+								data-edc-file-input
+							/>
+							<label class="edc-chat__composer-attach" for="composer-files" title={ i18n.T(ctx, "chat.attach") } aria-label={ i18n.T(ctx, "chat.attach") }>
+								<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"></path>
+								</svg>
+							</label>
+						}
+						// Le placeholder court est celui du mobile ; app.js (module
+						// composer) lui substitue data-edc-placeholder-wide sur les
+						// pointeurs fins, où « Entrée pour envoyer » s'applique et où la
+						// place ne manque pas. L'envoi au clavier est lui aussi géré par
+						// app.js : sur un clavier virtuel, Entrée doit rester un retour à
+						// la ligne.
+						//
+						// « required » n'est posé que lorsque rien ne peut accompagner le
+						// texte : un envoi réduit à des fichiers est légitime, et app.js
+						// (module attach) lève puis repose l'attribut selon la sélection.
+						<textarea
+							id="composer-input"
+							name="content"
+							rows="1"
+							class="edc-chat__composer-input"
+							placeholder={ i18n.T(ctx, "chat.composer_placeholder") }
+							data-edc-placeholder-wide={ i18n.T(ctx, "chat.composer_placeholder_wide") }
+							required
+						></textarea>
+						<button type="submit" class="edc-chat__composer-send" aria-label={ i18n.T(ctx, "chat.send") }>
+							<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+								<path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path>
+							</svg>
+						</button>
+						// Bouton d'arrêt, substitué au bouton d'envoi pendant la
+						// génération (bascule en CSS sur .edc-chat__composer--busy, posée
+						// par app.js module composer). Il prend la place de l'envoi
+						// plutôt que de s'y ajouter : les deux ne sont jamais pertinents
+						// en même temps. La requête n'attend aucun contenu en retour —
+						// c'est le flux SSE qui se referme et débloque le composer.
+						<button
+							type="button"
+							class="edc-chat__composer-stop"
+							data-edc-stop
+							hx-post={ string(templ.SafeURL(sessionHref(props.ProjectSlug, props.CurrentSession.ID) + "/stop")) }
+							hx-swap="none"
+							aria-label={ i18n.T(ctx, "chat.stop") }
+							title={ i18n.T(ctx, "chat.stop") }
+						>
+							<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+								<rect x="6" y="6" width="12" height="12" rx="2"></rect>
+							</svg>
+						</button>
+					</form>
+				</div>
+			</div>
+		</div>
 	}
 }
 

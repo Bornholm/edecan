@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"path"
 	"time"
 
 	"edecan/internal/http/view/page"
@@ -13,11 +14,12 @@ import (
 const snippetLength = 90
 
 // SearchSessions retourne la liste du rail restreinte aux sessions répondant à
-// la recherche q, ou la liste entière si q est vide. active est la session
-// ouverte, à repérer dans la liste.
+// la recherche q, ou la liste entière si q est vide.
 func (h *Handlers) SearchSessions(w http.ResponseWriter, r *http.Request) {
 	slug, user, ctx := r.PathValue("slug"), currentUser(r), r.Context()
-	active := r.FormValue("active")
+	// La session ouverte, à repérer dans la liste, se lit dans l'adresse de la
+	// page : elle change sans que le champ de recherche soit recomposé.
+	active := path.Base(r.Header.Get("HX-Current-URL"))
 
 	project, _, err := h.projectAndRole(ctx, slug, user)
 	if err != nil {
