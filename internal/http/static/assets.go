@@ -162,7 +162,7 @@ func bundle(name string, loaded map[string]*asset) ([]byte, error) {
 
 var (
 	cssComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
-	cssURL     = regexp.MustCompile(`url\(\s*['"]?([^'")\s]+)['"]?\s*\)`)
+	cssURL     = regexp.MustCompile(`(?i)url\(\s*['"]?([^'")\s]+)['"]?\s*\)`)
 	// externalURL reconnaît ce qui ne désigne pas un fichier embarqué : adresse
 	// absolue, `data:`, référence interne à un SVG.
 	externalURL = regexp.MustCompile(`^(/|#|[a-zA-Z][a-zA-Z0-9+.-]*:)`)

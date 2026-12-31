@@ -92,8 +92,8 @@ func TestHandlerNotFound(t *testing.T) {
 // La feuille servie doit être autonome : ni `@import` (un aller-retour de plus
 // chacun), ni ressource tierce, et des polices versionnées.
 func TestStylesheetIsSelfContained(t *testing.T) {
-	css := string(assets[stylesheet].raw)
-	for _, forbidden := range []string{"@import", "http://", "https://"} {
+	css := strings.ToLower(string(assets[stylesheet].raw))
+	for _, forbidden := range []string{"@import", "http://", "https://", "url(//", "url('//", "url(\"//"} {
 		if strings.Contains(css, forbidden) {
 			t.Errorf("la feuille de styles contient %q", forbidden)
 		}
@@ -117,6 +117,7 @@ func TestLoadRejectsBrokenStylesheet(t *testing.T) {
 			"css/b.css":      {Data: []byte("a{}")},
 		},
 		"police absente": {"css/styles.css": {Data: []byte("a{src:url('../fonts/x.woff2')}")}},
+		"majuscules":     {"css/styles.css": {Data: []byte("a{background:URL(x.svg)}")}},
 		"image absente":  {"css/styles.css": {Data: []byte("a{background:url(x.svg)}")}},
 		// Un dossier n'est pas un fichier servi. Les feuilles embarquées étant
 		// chargées à l'initialisation du paquet, ces tests-ci échoueraient avant
@@ -137,7 +138,7 @@ func TestLoadRejectsBrokenStylesheet(t *testing.T) {
 func TestLoadVersionsURLs(t *testing.T) {
 	loaded, err := load(fstest.MapFS{
 		"css/styles.css":   {Data: []byte("@import './tokens/a.css';\n/* url(absent.png) */b{mask:url(\"../img/x.svg#g\")}")},
-		"css/tokens/a.css": {Data: []byte("a{src:url( ../../img/x.svg )}i{src:url(data:image/png;base64,AA==)}u{fill:url(#g)}")},
+		"css/tokens/a.css": {Data: []byte("a{src:URL( ../../img/x.svg )}i{src:url(data:image/png;base64,AA==)}u{fill:url(#g)}")},
 		"img/x.svg":        {Data: []byte("<svg/>")},
 	})
 	if err != nil {
