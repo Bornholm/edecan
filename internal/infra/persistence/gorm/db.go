@@ -42,7 +42,6 @@ func Open(path string) (*gorm.DB, error) {
 		&SessionRow{},
 		&MessageRow{},
 		&TicketMappingRow{},
-		&RelevanceFlagRow{},
 		&SharedConversationRow{},
 		&MagicLinkRow{},
 		&ChatMediaRow{},

@@ -23,7 +23,6 @@ const (
 type ChatService struct {
 	sessions   port.SessionRepository
 	messages   port.MessageRepository
-	flags      port.RelevanceFlagRepository
 	projects   map[model.ProjectID]model.Project
 	agents     map[model.AgentID]model.Agent
 	chatAgents map[model.AgentID]port.ChatAgent
@@ -93,7 +92,6 @@ func WithAttachments(repo port.MessageAttachmentRepository, store port.Attachmen
 func NewChatService(
 	sessions port.SessionRepository,
 	messages port.MessageRepository,
-	flags port.RelevanceFlagRepository,
 	projects map[model.ProjectID]model.Project,
 	agents map[model.AgentID]model.Agent,
 	chatAgents map[model.AgentID]port.ChatAgent,
@@ -104,7 +102,6 @@ func NewChatService(
 	s := &ChatService{
 		sessions:   sessions,
 		messages:   messages,
-		flags:      flags,
 		projects:   projects,
 		agents:     agents,
 		chatAgents: chatAgents,
@@ -190,9 +187,6 @@ func (s *ChatService) DeleteSession(ctx context.Context, sessionID model.Session
 		}
 	}
 	if err := s.messages.DeleteBySession(ctx, sessionID); err != nil {
-		return err
-	}
-	if err := s.flags.DeleteBySession(ctx, sessionID); err != nil {
 		return err
 	}
 	// Coupe l'accès aux médias produits par les outils de cette session : sans

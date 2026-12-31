@@ -207,11 +207,6 @@ func (h *Handlers) SessionView(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, r, err)
 		return
 	}
-	flagged, err := h.RelevanceService.AlreadyFlagged(ctx, sessionID)
-	if err != nil {
-		writeServiceError(w, r, err)
-		return
-	}
 	// Un projet chat-only n'a pas de tickets : on n'appelle pas le backend.
 	var activeTicketCount int
 	if project.HasTicketBackend() {
@@ -244,7 +239,6 @@ func (h *Handlers) SessionView(w http.ResponseWriter, r *http.Request) {
 		CanAttach:         h.ChatService.AttachmentsEnabled(),
 		CurrentSession:    &current,
 		Messages:          buildMessageProps(ctx, messages, user.DisplayName, slug, sessionIDStr, current.TicketRef == ""),
-		AlreadyFlagged:    flagged,
 	}))
 }
 
@@ -1028,25 +1022,4 @@ func (h *Handlers) attachSessionFiles(r *http.Request, slug string, sessionID mo
 	if err := h.TicketService.AppendAttachmentLinks(ctx, project.ID, user, model.RoleUser, ref, links); err != nil {
 		h.Logger.ErrorContext(ctx, "insertion des liens de pièces jointes de conversation", "ticket_ref", ref, "error", err)
 	}
-}
-
-// RelevanceFlagHandler persiste le signalement manuel « Cet échange m'a
-// aidé » (SPEC §FAQ, points 29-30).
-func (h *Handlers) RelevanceFlagHandler(w http.ResponseWriter, r *http.Request) {
-	sessionIDStr := r.PathValue("sessionID")
-	user := currentUser(r)
-	ctx := r.Context()
-
-	sessionID, err := parseSessionID(sessionIDStr)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-
-	if err := h.RelevanceService.Flag(ctx, sessionID, user.ID); err != nil {
-		writeServiceError(w, r, err)
-		return
-	}
-
-	render(w, r, page.RelevanceConfirmed())
 }

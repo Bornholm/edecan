@@ -26,15 +26,14 @@ import (
 
 // Handlers regroupe les dépendances nécessaires aux handlers HTTP.
 type Handlers struct {
-	Registry         *registry.Registry
-	SessionStore     *auth.CookieSessionStore
-	Secure           bool
-	AuthService      *service.AuthService
-	ChatService      *service.ChatService
-	TicketService    *service.TicketService
-	HandoverService  *service.HandoverService
-	RelevanceService *service.RelevanceService
-	ShareService     *service.ShareService
+	Registry        *registry.Registry
+	SessionStore    *auth.CookieSessionStore
+	Secure          bool
+	AuthService     *service.AuthService
+	ChatService     *service.ChatService
+	TicketService   *service.TicketService
+	HandoverService *service.HandoverService
+	ShareService    *service.ShareService
 	// ChatMediaService sert les médias renvoyés par les outils MCP. Nil quand
 	// aucun magasin de pièces jointes n'est configuré : la route média répond
 	// alors 404, et l'agent ne conserve aucun média (cf. ChatMediaHandler).

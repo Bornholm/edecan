@@ -59,7 +59,6 @@ func TestStreamAssistantReplyCarriesAttachmentData(t *testing.T) {
 	svc := service.NewChatService(
 		sessions,
 		gormrepo.NewMessageRepository(db),
-		gormrepo.NewRelevanceFlagRepository(db),
 		map[model.ProjectID]model.Project{"p": {ID: "p", AgentID: "a"}},
 		map[model.AgentID]model.Agent{"a": {ID: "a"}},
 		map[model.AgentID]port.ChatAgent{"a": agent},
