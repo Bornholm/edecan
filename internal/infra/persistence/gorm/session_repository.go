@@ -67,8 +67,9 @@ func (r *sessionRepository) ListByUserAndProject(ctx context.Context, u model.Us
 	return sessions, nil
 }
 
-// excerptLength borne l'extrait lu en base : de quoi remplir une ligne de la
-// liste, sans rapatrier des messages entiers.
+// excerptLength évite de rapatrier des messages entiers. L'extrait est ensuite
+// raccourci par model.NormalizeSessionTitle ; la marge couvre les blancs qu'elle
+// supprime.
 const excerptLength = 200
 
 // fillExcerpts renseigne Excerpt sur les sessions sans titre, en une seule

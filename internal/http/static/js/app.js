@@ -743,6 +743,13 @@
       document.body.addEventListener("htmx:load", function (evt) {
         focusEditors(evt.detail.elt);
       });
+      // Le titre rédigé par l'agent peut arriver pendant un renommage : il ne
+      // doit pas emporter la saisie. Il est enregistré, et « Annuler » l'affiche.
+      document.body.addEventListener("htmx:oobBeforeSwap", function (evt) {
+        if (evt.detail.target.matches("[data-edc-title-editor]")) {
+          evt.detail.shouldSwap = false;
+        }
+      });
     },
   });
 })();

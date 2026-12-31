@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -49,7 +50,7 @@ func (h *Handlers) AutoTitle(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	render(w, r, page.SessionTitleUpdate(slug, sessionIDStr, title))
+	render(w, r, page.SessionAutoTitled(slug, sessionIDStr, title))
 }
 
 // RenameSessionForm remplace le titre affiché en tête de conversation par sa
@@ -70,16 +71,16 @@ func (h *Handlers) renderTitle(w http.ResponseWriter, r *http.Request, edit bool
 		http.NotFound(w, r)
 		return
 	}
-	title, err := h.ChatService.SessionTitle(r.Context(), sessionID, currentUser(r).ID)
+	title, excerpt, err := h.ChatService.SessionTitle(r.Context(), sessionID, currentUser(r).ID)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
 	}
 	if edit {
-		render(w, r, page.SessionTitleEditor(slug, sessionIDStr, title))
+		render(w, r, page.SessionTitleEditor(slug, sessionIDStr, title, excerpt))
 		return
 	}
-	render(w, r, page.SessionTitle(slug, sessionIDStr, title))
+	render(w, r, page.SessionTitle(slug, sessionIDStr, cmp.Or(title, excerpt)))
 }
 
 // RenameSession enregistre le titre saisi par l'utilisateur.
@@ -101,5 +102,5 @@ func (h *Handlers) RenameSession(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, r, err)
 		return
 	}
-	render(w, r, page.SessionTitleUpdate(slug, sessionIDStr, title))
+	render(w, r, page.SessionRenamed(slug, sessionIDStr, title))
 }

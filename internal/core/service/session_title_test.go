@@ -121,6 +121,60 @@ func TestEnsureTitleKeepsConcurrentRename(t *testing.T) {
 	}
 }
 
+// Les premières générations peuvent échouer : la première réponse vient alors
+// après les messages transmis au modèle.
+func TestEnsureTitleAfterFailedReplies(t *testing.T) {
+	svc, id := newTitleService(t, &captureAgent{title: "Titre"})
+	for range 5 {
+		say(t, svc, id, "Toujours rien ?", "")
+	}
+	say(t, svc, id, "Et maintenant ?", "Réponse")
+	if title, err := svc.EnsureTitle(context.Background(), id, 1); err != nil || title != "Titre" {
+		t.Fatalf("titre = %q, erreur = %v", title, err)
+	}
+}
+
+func TestEnsureTitleAsksOnce(t *testing.T) {
+	agent := &captureAgent{title: "Titre"}
+	svc, id := newTitleService(t, agent)
+	say(t, svc, id, "Question", "Réponse")
+
+	calls := 0 // protégé par l'unicité que ce test vérifie (go test -race)
+	second := make(chan string)
+	agent.onSuggest = func() {
+		calls++
+		if calls > 1 {
+			return
+		}
+		go func() {
+			title, _ := svc.EnsureTitle(context.Background(), id, 1)
+			second <- title
+		}()
+		time.Sleep(50 * time.Millisecond)
+	}
+	if title, err := svc.EnsureTitle(context.Background(), id, 1); err != nil || title != "Titre" {
+		t.Fatalf("titre = %q, erreur = %v", title, err)
+	}
+	if title := <-second; title != "Titre" || calls != 1 {
+		t.Errorf("second appel : titre = %q, %d générations", title, calls)
+	}
+}
+
+func TestSessionTitleSeparatesExcerpt(t *testing.T) {
+	svc, id := newTitleService(t, &captureAgent{})
+	ctx := context.Background()
+	say(t, svc, id, "Ma question", "")
+	if title, excerpt, err := svc.SessionTitle(ctx, id, 1); title != "" || excerpt != "Ma question" || err != nil {
+		t.Errorf("sans titre : %q, %q, %v", title, excerpt, err)
+	}
+	if _, err := svc.RenameSession(ctx, id, 1, "Mon titre"); err != nil {
+		t.Fatal(err)
+	}
+	if title, excerpt, err := svc.SessionTitle(ctx, id, 1); title != "Mon titre" || excerpt != "" || err != nil {
+		t.Errorf("avec titre : %q, %q, %v", title, excerpt, err)
+	}
+}
+
 func TestRenameSession(t *testing.T) {
 	svc, id := newTitleService(t, &captureAgent{})
 	ctx := context.Background()

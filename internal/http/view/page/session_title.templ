@@ -63,13 +63,16 @@ templ sessionTitle(projectSlug, sessionID, title string, oob bool) {
 }
 
 // SessionTitleEditor remplace le titre par sa zone de saisie. Échap abandonne
-// (cf. app.js, module editor).
-templ SessionTitleEditor(projectSlug, sessionID, title string) {
+// (cf. app.js, module editor). Sans titre, le début de la question (excerpt)
+// n'est que suggéré : prérempli, un simple « Entrée » en ferait un titre
+// définitif, coupé par des points de suspension.
+templ SessionTitleEditor(projectSlug, sessionID, title, excerpt string) {
 	<form
 		id="session-title"
 		class="edc-chat-header__title-row"
 		hx-post={ sessionHref(projectSlug, sessionID) + "/title" }
-		hx-swap="none"
+		hx-target="this"
+		hx-swap="outerHTML"
 		data-edc-title-editor
 	>
 		<input
@@ -77,6 +80,7 @@ templ SessionTitleEditor(projectSlug, sessionID, title string) {
 			type="text"
 			name="title"
 			value={ title }
+			placeholder={ excerpt }
 			maxlength="120"
 			required
 			aria-label={ i18n.T(ctx, "chat.rename_label") }
@@ -96,12 +100,25 @@ templ SessionTitleEditor(projectSlug, sessionID, title string) {
 	</form>
 }
 
-// SessionTitleUpdate propage un nouveau titre partout où il est affiché : la
-// liste, la tête de conversation et l'onglet. Tout passe par des remplacements
-// hors cible, l'élément à l'origine de la requête pouvant être l'un d'eux.
-templ SessionTitleUpdate(projectSlug, sessionID, title string) {
-	<title>{ title } · { layout.BrandTitle }</title>
+// SessionRenamed remplace la zone de saisie par le nouveau titre, et le propage.
+templ SessionRenamed(projectSlug, sessionID, title string) {
+	@sessionTitle(projectSlug, sessionID, title, false)
+	@titlePropagation(sessionID, title)
+}
+
+// SessionAutoTitled affiche le titre rédigé par l'agent. En tête de
+// conversation, c'est un remplacement hors cible, que app.js (module editor)
+// refuse si un renommage est en cours.
+templ SessionAutoTitled(projectSlug, sessionID, title string) {
 	@sessionTitle(projectSlug, sessionID, title, true)
+	@titlePropagation(sessionID, title)
+}
+
+// titlePropagation met à jour l'onglet et la liste, et met fin aux demandes de
+// titre automatique. htmx applique <title> quel que soit le mode de
+// remplacement.
+templ titlePropagation(sessionID, title string) {
+	<title>{ title } · { layout.BrandTitle }</title>
 	@sessionRailTitle(sessionID, title, true)
 	<div id="session-auto-title" hx-swap-oob="delete"></div>
 }
@@ -109,7 +126,7 @@ templ SessionTitleUpdate(projectSlug, sessionID, title string) {
 // autoTitle demande à l'agent de titrer la conversation dès qu'elle contient une
 // réponse : à l'ouverture de la page si elle en contient déjà une (answered),
 // sinon à la fin de chaque génération. L'élément disparaît une fois le titre
-// obtenu (cf. SessionTitleUpdate) ; en cas d'échec il reste, et la prochaine
+// obtenu (cf. titlePropagation) ; en cas d'échec il reste, et la prochaine
 // réponse vaut nouvelle tentative.
 templ autoTitle(projectSlug, sessionID string, answered bool) {
 	<div

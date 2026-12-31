@@ -34,6 +34,10 @@ func TestFormatWhen(t *testing.T) {
 			t.Errorf("%v : en = %q, attendu %q", tc.at, got, tc.en)
 		}
 	}
+	es := i18n.WithLanguage(context.Background(), language.Spanish)
+	if got := formatWhen(es, now, tests[1].at); got != "dom. 4 ene." {
+		t.Errorf("es = %q", got)
+	}
 	// Une date du même an, hors des sept derniers jours, se passe de l'année.
 	if got := formatWhen(fr, time.Date(2026, 6, 1, 9, 0, 0, 0, time.Local), now); got != "5 janv." {
 		t.Errorf("même année : %q", got)

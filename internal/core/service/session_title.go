@@ -31,6 +31,27 @@ func (s *ChatService) EnsureTitle(ctx context.Context, sessionID model.SessionID
 		return sess.Title, nil
 	}
 
+	// Deux onglets, ou une page rechargée pendant la rédaction, demandent le
+	// même titre : le second appel attend le premier au lieu de payer une
+	// seconde génération.
+	done := make(chan struct{})
+	if running, busy := s.titling.LoadOrStore(sessionID, done); busy {
+		select {
+		case <-running.(chan struct{}):
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+		return s.storedTitle(ctx, sessionID, userID)
+	}
+	defer func() {
+		s.titling.Delete(sessionID)
+		close(done)
+	}()
+	// Une rédaction a pu s'achever entre la première lecture et ce point.
+	if title, err := s.storedTitle(ctx, sessionID, userID); err != nil || title != "" {
+		return title, err
+	}
+
 	all, err := s.messages.ListBySession(ctx, sessionID)
 	if err != nil {
 		return "", err
@@ -60,7 +81,11 @@ func (s *ChatService) EnsureTitle(ctx context.Context, sessionID model.SessionID
 	if saved {
 		return title, nil
 	}
-	sess, err = getOwnedSession(ctx, s.sessions, sessionID, userID)
+	return s.storedTitle(ctx, sessionID, userID)
+}
+
+func (s *ChatService) storedTitle(ctx context.Context, sessionID model.SessionID, userID model.UserID) (string, error) {
+	sess, err := getOwnedSession(ctx, s.sessions, sessionID, userID)
 	if err != nil {
 		return "", err
 	}
@@ -68,22 +93,23 @@ func (s *ChatService) EnsureTitle(ctx context.Context, sessionID model.SessionID
 }
 
 // titleContext retient les premiers échanges visibles de la conversation,
-// raccourcis. Retourne nil tant que l'agent n'a pas répondu.
+// raccourcis. Retourne nil tant que l'agent n'a pas répondu — sa première
+// réponse peut venir après les messages retenus, si les générations précédentes
+// ont échoué.
 func titleContext(all []*model.Message) []model.Message {
 	history := make([]model.Message, 0, titleMaxMessages)
 	answered := false
 	for _, m := range all {
-		if len(history) == titleMaxMessages {
-			break
-		}
 		if m.IsToolTurn() || (m.Role != model.MessageRoleUser && m.Role != model.MessageRoleAssistant) {
 			continue
 		}
 		answered = answered || m.Role == model.MessageRoleAssistant
-		history = append(history, model.Message{
-			Role:    m.Role,
-			Content: model.Truncate(m.Content, titleMaxMessageRunes),
-		})
+		if len(history) < titleMaxMessages {
+			history = append(history, model.Message{
+				Role:    m.Role,
+				Content: model.Truncate(m.Content, titleMaxMessageRunes),
+			})
+		}
 	}
 	if !answered {
 		return nil
@@ -108,25 +134,22 @@ func (s *ChatService) RenameSession(ctx context.Context, sessionID model.Session
 	return title, nil
 }
 
-// SessionTitle retourne de quoi nommer la session à l'écran (cf.
-// model.Session.DisplayTitle), ou une chaîne vide si elle n'a encore ni titre
-// ni question.
-func (s *ChatService) SessionTitle(ctx context.Context, sessionID model.SessionID, userID model.UserID) (string, error) {
-	sess, err := getOwnedSession(ctx, s.sessions, sessionID, userID)
-	if err != nil {
-		return "", err
-	}
-	if sess.Title != "" {
-		return sess.Title, nil
+// SessionTitle retourne le titre de la session et, si elle n'en a pas, le début
+// de sa première question, qui en tient lieu à l'écran (cf.
+// model.Session.DisplayTitle). Les deux sont vides pour une session neuve.
+func (s *ChatService) SessionTitle(ctx context.Context, sessionID model.SessionID, userID model.UserID) (title, excerpt string, err error) {
+	title, err = s.storedTitle(ctx, sessionID, userID)
+	if err != nil || title != "" {
+		return title, "", err
 	}
 	messages, err := s.messages.ListBySession(ctx, sessionID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	for _, m := range messages {
 		if m.Role == model.MessageRoleUser && m.Content != "" {
-			return model.NormalizeSessionTitle(m.Content), nil
+			return "", model.NormalizeSessionTitle(m.Content), nil
 		}
 	}
-	return "", nil
+	return "", "", nil
 }
