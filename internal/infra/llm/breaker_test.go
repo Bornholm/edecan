@@ -164,28 +164,43 @@ func TestBreakerSingleProbe(t *testing.T) {
 	})
 }
 
-// truncatedClient ferme ses flux sans fragment final ni erreur.
-type truncatedClient struct{ llm.Client }
+// unfinishedClient ferme ses flux sans fragment final ni erreur, après content.
+type unfinishedClient struct {
+	llm.Client
+	content string
+}
 
-func (truncatedClient) ChatCompletionStream(context.Context, ...llm.ChatCompletionOptionFunc) (<-chan llm.StreamChunk, error) {
-	out := make(chan llm.StreamChunk)
+func (c unfinishedClient) ChatCompletionStream(context.Context, ...llm.ChatCompletionOptionFunc) (<-chan llm.StreamChunk, error) {
+	out := make(chan llm.StreamChunk, 1)
+	if c.content != "" {
+		out <- llm.NewStreamChunk(llm.NewStreamDelta(llm.RoleAssistant, c.content))
+	}
 	close(out)
 	return out, nil
 }
 
-func TestBreakerCountsTruncatedStreams(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		b := newBreaker(truncatedClient{}, 2, 30*time.Second)
-		for range 2 {
-			stream, err := b.ChatCompletionStream(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			for range stream {
-			}
-		}
-		if _, err := b.ChatCompletionStream(t.Context()); !errors.Is(err, errProviderSuspended) {
-			t.Errorf("flux coupés non comptés : %v", err)
-		}
-	})
+func TestBreakerStreamWithoutFinalChunk(t *testing.T) {
+	for content, suspended := range map[string]bool{"": true, "Réponse": false} {
+		t.Run("contenu "+content, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := newBreaker(unfinishedClient{content: content}, 2, 30*time.Second)
+				for range 2 {
+					stream, err := b.ChatCompletionStream(t.Context())
+					if err != nil {
+						t.Fatal(err)
+					}
+					for range stream {
+					}
+				}
+				stream, err := b.ChatCompletionStream(t.Context())
+				if got := errors.Is(err, errProviderSuspended); got != suspended {
+					t.Errorf("appels suspendus = %t, attendu %t", got, suspended)
+				}
+				if err == nil {
+					for range stream {
+					}
+				}
+			})
+		})
+	}
 }

@@ -1,7 +1,6 @@
 package llm
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -71,8 +70,9 @@ func (b *breaker) ChatCompletionStream(ctx context.Context, funcs ...llm.ChatCom
 		defer close(out)
 		// Noté dès que le résultat est connu : l'appelant annule ctx sitôt la
 		// réponse lue, ce qui passerait ensuite pour un abandon.
-		known := false
+		known, answered := false, false
 		for chunk := range stream {
+			answered = true
 			if err := chunk.Error(); !known && (err != nil || chunk.IsComplete()) {
 				known = true
 				b.record(err)
@@ -87,8 +87,14 @@ func (b *breaker) ChatCompletionStream(ctx context.Context, funcs ...llm.ChatCom
 			}
 		}
 		if !known {
-			// Flux coupé avant sa fin : une panne, si l'appelant est encore là.
-			b.record(cmp.Or(ctx.Err(), io.ErrUnexpectedEOF))
+			// Sans fragment final, une réponse reste une réponse : l'adaptateur
+			// Mistral l'omet quand la consommation n'est pas connue. Un flux
+			// entièrement vide, lui, est une panne.
+			err := ctx.Err()
+			if err == nil && !answered {
+				err = io.ErrUnexpectedEOF
+			}
+			b.record(err)
 		}
 	}()
 	return out, nil
