@@ -877,7 +877,8 @@ func (h *Handlers) EditMessage(w http.ResponseWriter, r *http.Request) {
 }
 
 // refreshSessionList fait relire la liste du rail par la page : la conversation
-// vient d'y changer de date et de rang. C'est le champ de recherche qui s'en
+// vient d'y changer de date et de rang. La fin d'une réponse, qui change aussi
+// la date, a le même effet (htmx:sseClose). C'est le champ de recherche qui s'en
 // charge (cf. page.sessionSearch), pour que la recherche en cours soit gardée.
 func refreshSessionList(w http.ResponseWriter) {
 	w.Header().Set("HX-Trigger", "edc:activity")

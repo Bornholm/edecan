@@ -14,6 +14,9 @@ import (
 const (
 	titleMaxMessages     = 4
 	titleMaxMessageRunes = 1500
+	// titleMaxAttempts borne les reprises quand la question est corrigée pendant
+	// la rédaction.
+	titleMaxAttempts = 3
 )
 
 // EnsureTitle retourne le titre de la session, en le faisant rédiger par
@@ -59,7 +62,7 @@ func (s *ChatService) EnsureTitle(ctx context.Context, sessionID model.SessionID
 	}
 	// Une question corrigée pendant la rédaction la fait reprendre sur la
 	// nouvelle : une demande arrivée entre-temps n'attend que celle-ci.
-	for {
+	for range titleMaxAttempts {
 		all, err := s.messages.ListBySession(ctx, sessionID)
 		if err != nil {
 			return "", err
@@ -84,6 +87,7 @@ func (s *ChatService) EnsureTitle(ctx context.Context, sessionID model.SessionID
 			return s.storedTitle(ctx, sessionID, userID)
 		}
 	}
+	return "", nil
 }
 
 // saveAutoTitle enregistre le titre rédigé à partir de history, sauf si un autre

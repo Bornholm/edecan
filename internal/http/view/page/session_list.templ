@@ -26,7 +26,7 @@ templ sessionSearch(projectSlug string) {
 			autocomplete="off"
 			maxlength="200"
 			hx-get={ "/projects/" + projectSlug + "/chat/sessions" }
-			hx-trigger="input changed delay:200ms, search, edc:activity from:body"
+			hx-trigger="input changed delay:200ms, search, edc:activity from:body, htmx:sseClose from:body"
 			hx-target="#session-list"
 			hx-sync="this:replace"
 			data-edc-search
