@@ -862,6 +862,21 @@
     init: function () {
       document.addEventListener("keydown", onKeydown, true);
       document.addEventListener("htmx:afterSettle", onSettle);
+      // La liste se relit aussi d'elle-même (edc:activity, fin d'une réponse).
+      // Pendant un changement de conversation, ce serait retirer de la page le
+      // lien cliqué : htmx n'en changerait plus l'adresse. La nouvelle
+      // conversation arrive de toute façon avec sa liste à jour.
+      document.addEventListener("htmx:beforeSwap", function (evt) {
+        const config = evt.detail.requestConfig;
+        if (
+          config &&
+          config.elt.matches("[data-edc-search]") &&
+          (config.parameters.q || "") === listed &&
+          document.querySelector("#session-list .htmx-request")
+        ) {
+          evt.detail.shouldSwap = false;
+        }
+      });
       document.addEventListener("htmx:afterRequest", function (evt) {
         if (evt.target.matches("[data-edc-search]") && !evt.detail.successful) {
           openFirst = false;
