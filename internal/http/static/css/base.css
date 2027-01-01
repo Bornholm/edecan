@@ -4,6 +4,14 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+/* Barres de défilement fines, aux couleurs du thème : celles du système tranchent
+   avec lui, surtout en sombre. Posées sur chaque élément, elles suivent aussi un
+   jeton qu'un thème redéfinit dans une zone. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--fg-3) transparent;
+}
+
 html, body {
   margin: 0;
   padding: 0;
