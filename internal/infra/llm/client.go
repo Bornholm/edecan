@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/bornholm/genai/llm"
-	"github.com/bornholm/genai/llm/circuitbreaker"
 	"github.com/bornholm/genai/llm/provider"
 	"github.com/bornholm/genai/llm/provider/mistral"
 	"github.com/bornholm/genai/llm/provider/openai"
@@ -46,8 +45,8 @@ func NewClient(ctx context.Context, agent model.Agent, apiKey string) (llm.Clien
 
 // wrapResilient enveloppe client de couches de résilience (cf. genai
 // examples/resilient) : retries sur les erreurs transitoires (429, 5xx),
-// limitation de débit en requêtes et en tokens, puis circuit breaker pour
-// échouer rapidement si le provider est durablement indisponible.
+// limitation de débit en requêtes et en tokens, puis disjoncteur pour
+// échouer rapidement si le provider est durablement indisponible (cf. breaker).
 func wrapResilient(client llm.Client) llm.Client {
 	retryClient := retry.NewClient(client, time.Second, 3)
 	rateLimitedClient := ratelimit.NewClient(retryClient,
@@ -55,5 +54,5 @@ func wrapResilient(client llm.Client) llm.Client {
 		ratelimit.WithEmbeddingsLimit(time.Minute/60, 5),
 	)
 	tokenRateLimitedClient := tokenlimit.NewClient(rateLimitedClient)
-	return circuitbreaker.NewClient(tokenRateLimitedClient, 5, 30*time.Second)
+	return newBreaker(tokenRateLimitedClient, 5, 30*time.Second)
 }
