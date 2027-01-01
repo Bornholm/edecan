@@ -145,6 +145,7 @@ func main() {
 			},
 			logger,
 		)
+		go reportService.Run(ctx)
 	}
 
 	// Authentification par lien magique — optionnelle : laissée désactivée,

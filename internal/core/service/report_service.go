@@ -65,6 +65,27 @@ func NewReportService(
 	}
 }
 
+// reportPurgeInterval est le délai entre deux purges, donc le retard maximal de
+// l'effacement d'un signalement expiré — déjà illisible entre-temps (cf. Get).
+const reportPurgeInterval = time.Hour
+
+// Run efface les signalements expirés, dès l'appel puis à intervalle régulier,
+// jusqu'à l'annulation de ctx.
+func (s *ReportService) Run(ctx context.Context) {
+	ticker := time.NewTicker(reportPurgeInterval)
+	defer ticker.Stop()
+	for {
+		if err := s.reports.DeleteBefore(ctx, time.Now().Add(-s.opts.Retention)); err != nil && ctx.Err() == nil {
+			s.logger.ErrorContext(ctx, "purge des signalements expirés", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 // Create enregistre le signalement de la session, qui doit appartenir à user, et
 // prévient les administrateurs. L'envoi est attendu : l'utilisateur doit savoir si
 // son signalement est parti. S'il n'atteint personne, rien n'est conservé.
@@ -102,9 +123,6 @@ func (s *ReportService) Create(ctx context.Context, sessionID model.SessionID, u
 	// Un utilisateur qui ferme la page après l'envoi ne doit pas interrompre
 	// celui-ci à mi-chemin.
 	ctx = context.WithoutCancel(ctx)
-	if err := s.reports.DeleteBefore(ctx, now.Add(-s.opts.Retention)); err != nil {
-		s.logger.ErrorContext(ctx, "purge des signalements expirés", "error", err)
-	}
 	report := &model.ConversationReport{Token: string(token), SessionID: sessionID, Content: content.Bytes(), CreatedAt: now}
 	if err := s.reports.Save(ctx, report); err != nil {
 		return err

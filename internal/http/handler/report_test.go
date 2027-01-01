@@ -224,4 +224,19 @@ func TestReportConversation(t *testing.T) {
 	if got := download("admin", token, "").Code; got != http.StatusNotFound {
 		t.Errorf("signalement expiré servi : %d", got)
 	}
+
+	// La purge épargne ce qui n'a pas expiré.
+	running, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go reportService(time.Hour).Run(running)
+	time.Sleep(50 * time.Millisecond)
+	if got := stored(); got != 1 {
+		t.Errorf("signalement purgé avant son terme : %d restant", got)
+	}
+	go h.ReportService.Run(running)
+	for deadline := time.Now().Add(5 * time.Second); stored() != 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("signalement expiré conservé")
+		}
+	}
 }
