@@ -1,8 +1,10 @@
 package llm
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -23,6 +25,9 @@ var errProviderSuspended = errors.New("fournisseur LLM en échec répété, appe
 // n'en laisse passer qu'un à la fois, et compte comme une panne le refus d'une
 // demande, si bien que quelques questions hors sujet privaient tout le monde de
 // réponse.
+//
+// Seules les complétions de chat sont concernées : edecán n'utilise ni Embeddings
+// ni Transcription, qui atteignent le fournisseur sans ce contrôle.
 type breaker struct {
 	llm.Client
 	maxFailures int
@@ -82,7 +87,8 @@ func (b *breaker) ChatCompletionStream(ctx context.Context, funcs ...llm.ChatCom
 			}
 		}
 		if !known {
-			b.record(ctx.Err())
+			// Flux coupé avant sa fin : une panne, si l'appelant est encore là.
+			b.record(cmp.Or(ctx.Err(), io.ErrUnexpectedEOF))
 		}
 	}()
 	return out, nil
