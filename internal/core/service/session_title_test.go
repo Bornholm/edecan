@@ -276,25 +276,46 @@ func TestEditUserMessageDropsStaleTitle(t *testing.T) {
 }
 
 // Un titre dont la rédaction s'achève après la correction de la question porte
-// sur l'ancienne : il est écarté.
+// sur l'ancienne : il est écarté, et un autre rédigé si l'agent a déjà répondu à
+// la nouvelle.
 func TestEnsureTitleDiscardsStaleSuggestion(t *testing.T) {
-	ctx := context.Background()
-	agent := &captureAgent{title: "Ancien sujet"}
-	svc, id := newTitleService(t, agent)
-	say(t, svc, id, "Ancienne question", "Réponse")
-	all, err := svc.ListMessages(ctx, id, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	agent.onSuggest = func() {
-		if _, err := svc.EditUserMessage(ctx, id, 1, all[0].ID, "Nouvelle question"); err != nil {
-			t.Error(err)
-		}
-	}
-	if title, err := svc.EnsureTitle(ctx, id, 1); title != "" || err != nil {
-		t.Errorf("titre = %q, erreur = %v", title, err)
-	}
-	if got := onlySession(t, svc).Title; got != "" {
-		t.Errorf("titre enregistré = %q", got)
+	for name, tc := range map[string]struct {
+		answer, want string
+	}{
+		"sans réponse":    {"", ""},
+		"réponse déjà là": {"Autre réponse", "Nouveau sujet"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			agent := &captureAgent{title: "Ancien sujet"}
+			svc, id := newTitleService(t, agent)
+			say(t, svc, id, "Ancienne question", "Réponse")
+			all, err := svc.ListMessages(ctx, id, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			edited := false
+			agent.onSuggest = func() {
+				if edited {
+					agent.title = "Nouveau sujet"
+					return
+				}
+				edited = true
+				if _, err := svc.EditUserMessage(ctx, id, 1, all[0].ID, "Nouvelle question"); err != nil {
+					t.Error(err)
+				}
+				if tc.answer != "" {
+					if err := svc.FinalizeReply(ctx, id, tc.answer, "", nil); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			if title, err := svc.EnsureTitle(ctx, id, 1); title != tc.want || err != nil {
+				t.Errorf("titre = %q, erreur = %v", title, err)
+			}
+			if got := onlySession(t, svc).Title; got != tc.want {
+				t.Errorf("titre enregistré = %q", got)
+			}
+		})
 	}
 }

@@ -53,46 +53,55 @@ func (s *ChatService) EnsureTitle(ctx context.Context, sessionID model.SessionID
 		return title, err
 	}
 
-	all, err := s.messages.ListBySession(ctx, sessionID)
-	if err != nil {
-		return "", err
-	}
-	history := titleContext(all)
-	if history == nil {
-		return "", nil
-	}
-
 	_, agent, chatAgent, err := s.projectAgent(sess.ProjectID)
 	if err != nil {
 		return "", err
 	}
-	suggested, err := chatAgent.SuggestTitle(ctx, agent, history)
-	if err != nil {
-		return "", err
+	// Une question corrigée pendant la rédaction la fait reprendre sur la
+	// nouvelle : une demande arrivée entre-temps n'attend que celle-ci.
+	for {
+		all, err := s.messages.ListBySession(ctx, sessionID)
+		if err != nil {
+			return "", err
+		}
+		history := titleContext(all)
+		if history == nil {
+			return "", nil
+		}
+		suggested, err := chatAgent.SuggestTitle(ctx, agent, history)
+		if err != nil {
+			return "", err
+		}
+		title := model.NormalizeSessionTitle(suggested)
+		if title == "" {
+			return "", nil
+		}
+		current, err := s.saveAutoTitle(ctx, sessionID, userID, title, history)
+		if err != nil {
+			return "", err
+		}
+		if current {
+			return s.storedTitle(ctx, sessionID, userID)
+		}
 	}
-	title := model.NormalizeSessionTitle(suggested)
-	if title == "" {
-		return "", nil
-	}
+}
 
-	// La première question a pu être corrigée pendant la rédaction : ce titre
-	// porterait sur l'ancienne.
-	all, err = s.messages.ListBySession(ctx, sessionID)
+// saveAutoTitle enregistre le titre rédigé à partir de history, sauf si un autre
+// a été saisi. Retourne faux, sans rien enregistrer, si ces échanges ont été
+// réécrits depuis.
+func (s *ChatService) saveAutoTitle(ctx context.Context, sessionID model.SessionID, userID model.UserID, title string, history []model.Message) (bool, error) {
+	s.titleMu.Lock()
+	defer s.titleMu.Unlock()
+
+	all, err := s.messages.ListBySession(ctx, sessionID)
 	if err != nil {
-		return "", err
+		return false, err
 	}
 	if !sameExchanges(history, titleContext(all)) {
-		return "", nil
+		return false, nil
 	}
-
-	saved, err := s.sessions.SetTitle(ctx, sessionID, userID, title, true)
-	if err != nil {
-		return "", err
-	}
-	if saved {
-		return title, nil
-	}
-	return s.storedTitle(ctx, sessionID, userID)
+	_, err = s.sessions.SetTitle(ctx, sessionID, userID, title, true)
+	return err == nil, err
 }
 
 func (s *ChatService) storedTitle(ctx context.Context, sessionID model.SessionID, userID model.UserID) (string, error) {
@@ -144,6 +153,9 @@ func sameExchanges(a, b []model.Message) bool {
 // contient plus aucune réponse : il portait sur une question qui vient d'être
 // réécrite. Un nouveau sera demandé après la prochaine réponse.
 func (s *ChatService) dropStaleTitle(ctx context.Context, sessionID model.SessionID, userID model.UserID) error {
+	s.titleMu.Lock()
+	defer s.titleMu.Unlock()
+
 	all, err := s.messages.ListBySession(ctx, sessionID)
 	if err != nil {
 		return err

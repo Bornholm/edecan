@@ -857,22 +857,21 @@ func (h *Handlers) EditMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	refreshSessionList(w)
+
 	messages, err := h.ChatService.ListMessages(ctx, sessionID, user.ID)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
 	}
 
-	title, excerpt, err := h.ChatService.SessionTitle(ctx, sessionID, user.ID)
-	if err != nil {
-		writeServiceError(w, r, err)
-		return
-	}
-
-	refreshSessionList(w)
 	render(w, r, page.ConversationFragment(slug, sessionIDStr,
 		buildMessageProps(ctx, messages, slug, sessionIDStr, true)))
-	if title == "" {
+	// La correction est faite : un titre illisible ne doit pas en priver la page.
+	title, excerpt, err := h.ChatService.SessionTitle(ctx, sessionID, user.ID)
+	if err != nil {
+		h.Logger.ErrorContext(ctx, "lecture du titre après correction", "session_id", sessionID, "error", err)
+	} else if title == "" {
 		render(w, r, page.SessionUntitled(slug, sessionIDStr, excerpt))
 	}
 }
