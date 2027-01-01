@@ -45,6 +45,9 @@ type ChatService struct {
 	// EnsureTitle) : un canal fermé à la fin. L'état est propre au processus ; à
 	// plusieurs, un titre serait rédigé deux fois, mais seul le premier est écrit.
 	titling sync.Map
+	// titleMu empêche qu'un titre périmé soit enregistré juste après avoir été
+	// retiré (cf. saveAutoTitle et dropStaleTitle).
+	titleMu sync.Mutex
 }
 
 // Bornes du contenu de pièce jointe transmis au modèle. Au-delà, seule
@@ -391,6 +394,9 @@ func (s *ChatService) EditUserMessage(ctx context.Context, sessionID model.Sessi
 
 	msg.Content = content
 	if err := s.messages.Save(ctx, msg); err != nil {
+		return nil, err
+	}
+	if err := s.dropStaleTitle(ctx, sessionID, userID); err != nil {
 		return nil, err
 	}
 

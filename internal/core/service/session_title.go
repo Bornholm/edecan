@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"edecan/internal/core/model"
 )
@@ -13,6 +14,9 @@ import (
 const (
 	titleMaxMessages     = 4
 	titleMaxMessageRunes = 1500
+	// titleMaxAttempts borne les reprises quand la question est corrigée pendant
+	// la rédaction.
+	titleMaxAttempts = 3
 )
 
 // EnsureTitle retourne le titre de la session, en le faisant rédiger par
@@ -20,7 +24,7 @@ const (
 // Retourne une chaîne vide s'il est trop tôt pour titrer, ou si le modèle n'a
 // rien proposé d'exploitable.
 //
-// Un titre existant n'est jamais remplacé, y compris s'il a été saisi pendant
+// Un titre existant n'est jamais remplacé ici (cf. dropStaleTitle), y compris s'il a été saisi pendant
 // la rédaction : c'est alors lui qui est retourné.
 func (s *ChatService) EnsureTitle(ctx context.Context, sessionID model.SessionID, userID model.UserID) (string, error) {
 	sess, err := getOwnedSession(ctx, s.sessions, sessionID, userID)
@@ -52,36 +56,56 @@ func (s *ChatService) EnsureTitle(ctx context.Context, sessionID model.SessionID
 		return title, err
 	}
 
-	all, err := s.messages.ListBySession(ctx, sessionID)
-	if err != nil {
-		return "", err
-	}
-	history := titleContext(all)
-	if history == nil {
-		return "", nil
-	}
-
 	_, agent, chatAgent, err := s.projectAgent(sess.ProjectID)
 	if err != nil {
 		return "", err
 	}
-	suggested, err := chatAgent.SuggestTitle(ctx, agent, history)
-	if err != nil {
-		return "", err
+	// Une question corrigée pendant la rédaction la fait reprendre sur la
+	// nouvelle : une demande arrivée entre-temps n'attend que celle-ci.
+	for range titleMaxAttempts {
+		all, err := s.messages.ListBySession(ctx, sessionID)
+		if err != nil {
+			return "", err
+		}
+		history := titleContext(all)
+		if history == nil {
+			return "", nil
+		}
+		suggested, err := chatAgent.SuggestTitle(ctx, agent, history)
+		if err != nil {
+			return "", err
+		}
+		title := model.NormalizeSessionTitle(suggested)
+		if title == "" {
+			return "", nil
+		}
+		current, err := s.saveAutoTitle(ctx, sessionID, userID, title, history)
+		if err != nil {
+			return "", err
+		}
+		if current {
+			return s.storedTitle(ctx, sessionID, userID)
+		}
 	}
-	title := model.NormalizeSessionTitle(suggested)
-	if title == "" {
-		return "", nil
-	}
+	return "", nil
+}
 
-	saved, err := s.sessions.SetTitle(ctx, sessionID, userID, title, true)
+// saveAutoTitle enregistre le titre rédigé à partir de history, sauf si un autre
+// a été saisi. Retourne faux, sans rien enregistrer, si ces échanges ont été
+// réécrits depuis.
+func (s *ChatService) saveAutoTitle(ctx context.Context, sessionID model.SessionID, userID model.UserID, title string, history []model.Message) (bool, error) {
+	s.titleMu.Lock()
+	defer s.titleMu.Unlock()
+
+	all, err := s.messages.ListBySession(ctx, sessionID)
 	if err != nil {
-		return "", err
+		return false, err
 	}
-	if saved {
-		return title, nil
+	if !sameExchanges(history, titleContext(all)) {
+		return false, nil
 	}
-	return s.storedTitle(ctx, sessionID, userID)
+	_, err = s.sessions.SetTitle(ctx, sessionID, userID, title, true)
+	return err == nil, err
 }
 
 func (s *ChatService) storedTitle(ctx context.Context, sessionID model.SessionID, userID model.UserID) (string, error) {
@@ -119,6 +143,31 @@ func titleContext(all []*model.Message) []model.Message {
 		return nil
 	}
 	return history
+}
+
+// sameExchanges indique si b commence par les échanges de a : la conversation a
+// pu se poursuivre, mais pas être réécrite.
+func sameExchanges(a, b []model.Message) bool {
+	return len(b) >= len(a) && slices.EqualFunc(a, b[:len(a)], func(x, y model.Message) bool {
+		return x.Role == y.Role && x.Content == y.Content
+	})
+}
+
+// dropStaleTitle retire le titre rédigé par l'agent quand la conversation ne
+// contient plus aucune réponse : il portait sur une question qui vient d'être
+// réécrite. Un nouveau sera demandé après la prochaine réponse.
+func (s *ChatService) dropStaleTitle(ctx context.Context, sessionID model.SessionID, userID model.UserID) error {
+	s.titleMu.Lock()
+	defer s.titleMu.Unlock()
+
+	all, err := s.messages.ListBySession(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if titleContext(all) != nil {
+		return nil
+	}
+	return s.sessions.ClearAutoTitle(ctx, sessionID, userID)
 }
 
 // RenameSession remplace le titre de la session par celui saisi par son

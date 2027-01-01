@@ -28,10 +28,13 @@ func (UserRow) TableName() string { return "users" }
 
 // SessionRow est la projection GORM de model.Session.
 type SessionRow struct {
-	ID                 uint   `gorm:"primaryKey"`
-	ProjectID          string `gorm:"index:idx_session_project_user"`
-	UserID             uint   `gorm:"index:idx_session_project_user"`
-	Title              string
+	ID        uint   `gorm:"primaryKey"`
+	ProjectID string `gorm:"index:idx_session_project_user"`
+	UserID    uint   `gorm:"index:idx_session_project_user"`
+	Title     string
+	// TitleAuto indique un titre rédigé par l'agent. Faux pour un titre saisi,
+	// ou antérieur à cette colonne : l'un et l'autre sont définitifs.
+	TitleAuto          bool `gorm:"not null;default:false"`
 	Status             string
 	ConvertedTicketRef *string
 	CreatedAt          time.Time

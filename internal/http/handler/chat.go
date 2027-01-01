@@ -319,6 +319,7 @@ func (h *Handlers) PostMessage(w http.ResponseWriter, r *http.Request) {
 	// Distingue l'envoi des refus, qui répondent aussi un encart à afficher : la
 	// saisie n'est vidée que dans ce cas (cf. app.js, module composer).
 	w.Header().Set("X-Edc-Sent", "1")
+	refreshSessionList(w)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	userProps := component.ChatMessageProps{
 		Role:        "user",
@@ -860,6 +861,8 @@ func (h *Handlers) EditMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	refreshSessionList(w)
+
 	messages, err := h.ChatService.ListMessages(ctx, sessionID, user.ID)
 	if err != nil {
 		writeServiceError(w, r, err)
@@ -868,6 +871,21 @@ func (h *Handlers) EditMessage(w http.ResponseWriter, r *http.Request) {
 
 	render(w, r, page.ConversationFragment(slug, sessionIDStr,
 		buildMessageProps(ctx, messages, slug, sessionIDStr, true)))
+	// La correction est faite : un titre illisible ne doit pas en priver la page.
+	title, excerpt, err := h.ChatService.SessionTitle(ctx, sessionID, user.ID)
+	if err != nil {
+		h.Logger.ErrorContext(ctx, "lecture du titre après correction", "session_id", sessionID, "error", err)
+	} else if title == "" {
+		render(w, r, page.SessionUntitled(slug, sessionIDStr, excerpt))
+	}
+}
+
+// refreshSessionList fait relire la liste du rail par la page : la conversation
+// vient d'y changer de date et de rang. La fin d'une réponse, qui change aussi
+// la date, a le même effet (htmx:sseClose). C'est le champ de recherche qui s'en
+// charge (cf. page.sessionSearch), pour que la recherche en cours soit gardée.
+func refreshSessionList(w http.ResponseWriter) {
+	w.Header().Set("HX-Trigger", "edc:activity")
 }
 
 // messageParams extrait le couple (session, message) de l'URL, en répondant

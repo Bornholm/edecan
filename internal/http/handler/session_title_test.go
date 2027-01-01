@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -129,7 +130,7 @@ func TestSessionTitleHandlers(t *testing.T) {
 			"<title>Nouveau · ",
 			`id="session-title"`,
 			`id="session-rail-title-` + tc.session + `"`,
-			`<div id="session-auto-title" hx-swap-oob="delete">`,
+			`<div id="session-auto-title" hidden hx-swap-oob="true">`,
 		} {
 			if !strings.Contains(body, part) {
 				t.Errorf("%s : %q absent de %s", tc.name, part, body)
@@ -138,5 +139,44 @@ func TestSessionTitleHandlers(t *testing.T) {
 	}
 	if agent.asked != 2 {
 		t.Errorf("agent interrogé %d fois, attendu une par demande de titre automatique", agent.asked)
+	}
+
+	say := func(handle http.HandlerFunc, session, message, content string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(url.Values{"content": {content}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r = r.WithContext(auth.WithIdentity(r.Context(), &model.User{ID: 1, Email: "camille@example.test"}))
+		r.SetPathValue("slug", "p")
+		r.SetPathValue("sessionID", session)
+		r.SetPathValue("messageID", message)
+		w := httptest.NewRecorder()
+		handle(w, r)
+		return w
+	}
+	// Envoyer un message fait relire la liste.
+	if w := say(h.PostMessage, titled, "", "Suite"); w.Code != http.StatusOK || w.Header().Get("HX-Trigger") != "edc:activity" {
+		t.Errorf("envoi : statut %d, HX-Trigger %q", w.Code, w.Header().Get("HX-Trigger"))
+	}
+
+	// Corriger la première question fait relire la liste et, si le titre était
+	// celui de l'agent, revient à la question et en redemande un.
+	for session, untitles := range map[string]bool{titled: false, untitled: true} {
+		id, err := parseSessionID(session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all, err := messages.ListBySession(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := say(h.EditMessage, session, strconv.FormatUint(uint64(all[0].ID), 10), "Question corrigée")
+		if w.Code != http.StatusOK || w.Header().Get("HX-Trigger") != "edc:activity" {
+			t.Errorf("correction : statut %d, HX-Trigger %q", w.Code, w.Header().Get("HX-Trigger"))
+		}
+		body := w.Body.String()
+		for _, part := range []string{"<title>Question corrigée · ", `hx-post="/projects/p/chat/` + session + `/title/auto"`} {
+			if strings.Contains(body, part) != untitles {
+				t.Errorf("session %s : présence de %q = %t, attendu %t", session, part, !untitles, untitles)
+			}
+		}
 	}
 }
