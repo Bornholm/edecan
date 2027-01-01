@@ -222,7 +222,7 @@ func (a *ChatAgent) ForgetSession(sessionID string) {
 func (a *ChatAgent) streamPlain(ctx context.Context, messages []llm.Message, maxCompletionTokens int, reasoningEffort string, extraFields map[string]any) (<-chan port.ChatChunk, error) {
 	stream, err := a.client.ChatCompletionStream(ctx, llm.WithMessages(messages...), llm.WithMaxCompletionTokens(maxCompletionTokens), reasoningOpt(reasoningEffort), extraFieldsOpt(extraFields))
 	if err != nil {
-		return nil, fmt.Errorf("démarrage du streaming LLM: %w", err)
+		return nil, fmt.Errorf("démarrage du streaming LLM: %w", explainedByProvider(err))
 	}
 
 	out := make(chan port.ChatChunk)
@@ -243,7 +243,7 @@ func (a *ChatAgent) streamPlain(ctx context.Context, messages []llm.Message, max
 				}
 				if err := chunk.Error(); err != nil {
 					select {
-					case out <- port.ChatChunk{Err: err}:
+					case out <- port.ChatChunk{Err: explainedByProvider(err)}:
 					case <-ctx.Done():
 					}
 					return
@@ -564,7 +564,7 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 			)
 			if err != nil {
 				logCompletionFailure(ctx, "échec d'une complétion de la boucle d'outils", err, messages, i)
-				sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("complétion LLM avec outils: %w", err)})
+				sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("complétion LLM avec outils: %w", explainedByProvider(err))})
 				return
 			}
 
@@ -642,7 +642,7 @@ func (a *ChatAgent) streamWithTools(ctx context.Context, messages []llm.Message,
 			resp, err := a.client.ChatCompletion(ctx, attempt.opts...)
 			if err != nil {
 				logCompletionFailure(ctx, "échec d'une complétion de conclusion ("+attempt.label+")", err, messages, iterations)
-				sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("réponse finale après clôture de la boucle d'outils (%s, %s): %w", closeReason, attempt.label, err)})
+				sendOrCancel(ctx, out, port.ChatChunk{Err: fmt.Errorf("réponse finale après clôture de la boucle d'outils (%s, %s): %w", closeReason, attempt.label, explainedByProvider(err))})
 				return
 			}
 			if reasoning := respReasoning(resp); reasoning != "" {

@@ -50,6 +50,18 @@ type ChatChunk struct {
 	Err error
 }
 
+// ProviderError est un échec que le fournisseur du modèle a lui-même expliqué :
+// quota épuisé, demande refusée par une passerelle… Message est son explication,
+// à montrer telle quelle à l'utilisateur.
+type ProviderError struct {
+	Message string
+	Err     error
+}
+
+func (e *ProviderError) Error() string { return e.Err.Error() }
+
+func (e *ProviderError) Unwrap() error { return e.Err }
+
 // ToolPhase distingue le début et la fin d'un appel d'outil MCP.
 type ToolPhase int
 
