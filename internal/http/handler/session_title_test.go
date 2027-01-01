@@ -141,6 +141,22 @@ func TestSessionTitleHandlers(t *testing.T) {
 		t.Errorf("agent interrogé %d fois, attendu une par demande de titre automatique", agent.asked)
 	}
 
+	say := func(handle http.HandlerFunc, session, message, content string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(url.Values{"content": {content}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r = r.WithContext(auth.WithIdentity(r.Context(), &model.User{ID: 1, Email: "camille@example.test"}))
+		r.SetPathValue("slug", "p")
+		r.SetPathValue("sessionID", session)
+		r.SetPathValue("messageID", message)
+		w := httptest.NewRecorder()
+		handle(w, r)
+		return w
+	}
+	// Envoyer un message fait relire la liste.
+	if w := say(h.PostMessage, titled, "", "Suite"); w.Code != http.StatusOK || w.Header().Get("HX-Trigger") != "edc:activity" {
+		t.Errorf("envoi : statut %d, HX-Trigger %q", w.Code, w.Header().Get("HX-Trigger"))
+	}
+
 	// Corriger la première question fait relire la liste et, si le titre était
 	// celui de l'agent, revient à la question et en redemande un.
 	for session, untitles := range map[string]bool{titled: false, untitled: true} {
@@ -152,14 +168,7 @@ func TestSessionTitleHandlers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(url.Values{"content": {"Question corrigée"}}.Encode()))
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		r = r.WithContext(auth.WithIdentity(r.Context(), &model.User{ID: 1, Email: "camille@example.test"}))
-		r.SetPathValue("slug", "p")
-		r.SetPathValue("sessionID", session)
-		r.SetPathValue("messageID", strconv.FormatUint(uint64(all[0].ID), 10))
-		w := httptest.NewRecorder()
-		h.EditMessage(w, r)
+		w := say(h.EditMessage, session, strconv.FormatUint(uint64(all[0].ID), 10), "Question corrigée")
 		if w.Code != http.StatusOK || w.Header().Get("HX-Trigger") != "edc:activity" {
 			t.Errorf("correction : statut %d, HX-Trigger %q", w.Code, w.Header().Get("HX-Trigger"))
 		}
