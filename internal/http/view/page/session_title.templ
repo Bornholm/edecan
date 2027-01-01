@@ -122,15 +122,35 @@ templ SessionAutoTitled(projectSlug, sessionID, title string) {
 templ titlePropagation(sessionID, title string) {
 	<title>{ title } · { layout.BrandTitle }</title>
 	@sessionRailTitle(sessionID, title, true)
-	<div id="session-auto-title" hx-swap-oob="delete"></div>
+	@noAutoTitle(true)
+}
+
+// SessionUntitled revient au début de la question pour titre, et demande à
+// l'agent d'en rédiger un après la prochaine réponse : la première question
+// vient d'être corrigée.
+templ SessionUntitled(projectSlug, sessionID, excerpt string) {
+	@sessionTitle(projectSlug, sessionID, excerpt, true)
+	<title>{ excerpt } · { layout.BrandTitle }</title>
+	@autoTitle(projectSlug, sessionID, false, true)
+}
+
+// noAutoTitle tient la place d'autoTitle quand aucun titre n'est à demander.
+templ noAutoTitle(oob bool) {
+	<div
+		id="session-auto-title"
+		hidden
+		if oob {
+			hx-swap-oob="true"
+		}
+	></div>
 }
 
 // autoTitle demande à l'agent de titrer la conversation dès qu'elle contient une
 // réponse : à l'ouverture de la page si elle en contient déjà une (answered),
-// sinon à la fin de chaque génération. L'élément disparaît une fois le titre
-// obtenu (cf. titlePropagation) ; en cas d'échec il reste, et la prochaine
+// sinon à la fin de chaque génération. L'élément est neutralisé une fois le
+// titre obtenu (cf. noAutoTitle) ; en cas d'échec il reste, et la prochaine
 // réponse vaut nouvelle tentative.
-templ autoTitle(projectSlug, sessionID string, answered bool) {
+templ autoTitle(projectSlug, sessionID string, answered, oob bool) {
 	<div
 		id="session-auto-title"
 		hidden
@@ -139,6 +159,9 @@ templ autoTitle(projectSlug, sessionID string, answered bool) {
 			hx-trigger="load, htmx:sseClose from:body"
 		} else {
 			hx-trigger="htmx:sseClose from:body"
+		}
+		if oob {
+			hx-swap-oob="true"
 		}
 		hx-swap="none"
 	></div>

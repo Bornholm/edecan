@@ -23,7 +23,7 @@ func (r *sessionRepository) Save(ctx context.Context, s *model.Session) error {
 	row := sessionToRow(*s)
 	query := r.db.WithContext(ctx)
 	if row.ID != 0 {
-		query = query.Omit("Title")
+		query = query.Omit("Title", "TitleAuto")
 	}
 	if err := query.Save(&row).Error; err != nil {
 		return fmt.Errorf("sauvegarde session: %w", err)
@@ -171,18 +171,28 @@ func (r *sessionRepository) SearchByUserAndProject(ctx context.Context, u model.
 	return matches, nil
 }
 
-// SetTitle utilise UpdateColumn, qui laisse updated_at inchangé : titrer une
+// SetTitle utilise UpdateColumns, qui laisse updated_at inchangé : titrer une
 // conversation n'est pas une activité et ne doit pas la remonter dans la liste.
 func (r *sessionRepository) SetTitle(ctx context.Context, id model.SessionID, u model.UserID, title string, onlyIfEmpty bool) (bool, error) {
 	query := r.db.WithContext(ctx).Model(&SessionRow{}).Where("id = ? AND user_id = ?", uint(id), uint(u))
 	if onlyIfEmpty {
 		query = query.Where("title = ''")
 	}
-	result := query.UpdateColumn("title", title)
+	result := query.UpdateColumns(map[string]any{"title": title, "title_auto": onlyIfEmpty})
 	if result.Error != nil {
 		return false, fmt.Errorf("titre de la session %d: %w", id, result.Error)
 	}
 	return result.RowsAffected > 0, nil
+}
+
+func (r *sessionRepository) ClearAutoTitle(ctx context.Context, id model.SessionID, u model.UserID) error {
+	err := r.db.WithContext(ctx).Model(&SessionRow{}).
+		Where("id = ? AND user_id = ? AND title_auto", uint(id), uint(u)).
+		UpdateColumns(map[string]any{"title": "", "title_auto": false}).Error
+	if err != nil {
+		return fmt.Errorf("retrait du titre de la session %d: %w", id, err)
+	}
+	return nil
 }
 
 // FindMostRecentByUser filtre en SQL, tous projets confondus — utilisé pour

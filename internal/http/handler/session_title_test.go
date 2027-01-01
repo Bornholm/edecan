@@ -129,7 +129,7 @@ func TestSessionTitleHandlers(t *testing.T) {
 			"<title>Nouveau · ",
 			`id="session-title"`,
 			`id="session-rail-title-` + tc.session + `"`,
-			`<div id="session-auto-title" hx-swap-oob="delete">`,
+			`<div id="session-auto-title" hidden hx-swap-oob="true">`,
 		} {
 			if !strings.Contains(body, part) {
 				t.Errorf("%s : %q absent de %s", tc.name, part, body)

@@ -224,3 +224,77 @@ func TestSaveKeepsTitle(t *testing.T) {
 		t.Errorf("titre = %q", got.Title)
 	}
 }
+
+// Corriger la première question retire le titre qui portait sur l'ancienne,
+// sauf s'il a été saisi. Corriger une question suivante le laisse en place.
+func TestEditUserMessageDropsStaleTitle(t *testing.T) {
+	ctx := context.Background()
+	edit := func(t *testing.T, svc *service.ChatService, id model.SessionID, n int) {
+		t.Helper()
+		all, err := svc.ListMessages(ctx, id, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range all {
+			if m.Role == model.MessageRoleUser {
+				if n == 0 {
+					if _, err := svc.EditUserMessage(ctx, id, 1, m.ID, "Question corrigée"); err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				n--
+			}
+		}
+		t.Fatal("message introuvable")
+	}
+
+	agent := &captureAgent{title: "Titre rédigé"}
+	svc, id := newTitleService(t, agent)
+	say(t, svc, id, "Première question", "Réponse")
+	if _, err := svc.EnsureTitle(ctx, id, 1); err != nil {
+		t.Fatal(err)
+	}
+	say(t, svc, id, "Deuxième question", "Réponse")
+
+	edit(t, svc, id, 1)
+	if got := onlySession(t, svc).Title; got != "Titre rédigé" {
+		t.Errorf("deuxième question corrigée : titre = %q", got)
+	}
+	edit(t, svc, id, 0)
+	if got := onlySession(t, svc); got.Title != "" || got.DisplayTitle() != "Question corrigée" {
+		t.Errorf("première question corrigée : titre = %q, affiché %q", got.Title, got.DisplayTitle())
+	}
+
+	if _, err := svc.RenameSession(ctx, id, 1, "Titre saisi"); err != nil {
+		t.Fatal(err)
+	}
+	edit(t, svc, id, 0)
+	if got := onlySession(t, svc).Title; got != "Titre saisi" {
+		t.Errorf("titre saisi remplacé par %q", got)
+	}
+}
+
+// Un titre dont la rédaction s'achève après la correction de la question porte
+// sur l'ancienne : il est écarté.
+func TestEnsureTitleDiscardsStaleSuggestion(t *testing.T) {
+	ctx := context.Background()
+	agent := &captureAgent{title: "Ancien sujet"}
+	svc, id := newTitleService(t, agent)
+	say(t, svc, id, "Ancienne question", "Réponse")
+	all, err := svc.ListMessages(ctx, id, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent.onSuggest = func() {
+		if _, err := svc.EditUserMessage(ctx, id, 1, all[0].ID, "Nouvelle question"); err != nil {
+			t.Error(err)
+		}
+	}
+	if title, err := svc.EnsureTitle(ctx, id, 1); title != "" || err != nil {
+		t.Errorf("titre = %q, erreur = %v", title, err)
+	}
+	if got := onlySession(t, svc).Title; got != "" {
+		t.Errorf("titre enregistré = %q", got)
+	}
+}

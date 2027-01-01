@@ -393,6 +393,9 @@ func (s *ChatService) EditUserMessage(ctx context.Context, sessionID model.Sessi
 	if err := s.messages.Save(ctx, msg); err != nil {
 		return nil, err
 	}
+	if err := s.dropStaleTitle(ctx, sessionID, userID); err != nil {
+		return nil, err
+	}
 
 	sess.UpdatedAt = time.Now()
 	if err := s.sessions.Save(ctx, sess); err != nil {

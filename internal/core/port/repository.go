@@ -52,12 +52,16 @@ type SessionRepository interface {
 	// SetTitle remplace le titre de la session id si elle appartient à u. Avec
 	// onlyIfEmpty, un titre déjà présent est conservé : la condition est posée
 	// dans la requête, un titre saisi pendant qu'un autre est en cours de
-	// rédaction ne pouvant donc pas être écrasé. La date de dernière activité
+	// rédaction ne pouvant donc pas être écrasé. Le titre est alors tenu pour
+	// rédigé par l'agent, sinon pour saisi (cf. ClearAutoTitle). La date de dernière activité
 	// n'est pas modifiée. Retourne faux si aucune session n'a été modifiée.
 	//
 	// C'est la seule façon de changer le titre d'une session existante : Save ne
 	// l'écrit qu'à la création, pour ne pas rétablir un titre périmé.
 	SetTitle(ctx context.Context, id model.SessionID, u model.UserID, title string, onlyIfEmpty bool) (bool, error)
+	// ClearAutoTitle retire le titre de la session id, si elle appartient à u et
+	// si ce titre a été rédigé par l'agent. Un titre saisi est conservé.
+	ClearAutoTitle(ctx context.Context, id model.SessionID, u model.UserID) error
 	// Delete supprime définitivement la session. L'appelant (couche service)
 	// DOIT avoir vérifié la propriété au préalable.
 	Delete(ctx context.Context, id model.SessionID) error

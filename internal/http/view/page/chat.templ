@@ -193,7 +193,9 @@ templ chatMain(props ChatProps) {
 					<div class="edc-chat-header__main">
 						@SessionTitle(props.ProjectSlug, props.CurrentSession.ID, props.CurrentSession.Title)
 						if props.CurrentSession.Untitled {
-							@autoTitle(props.ProjectSlug, props.CurrentSession.ID, len(props.Messages) > 0)
+							@autoTitle(props.ProjectSlug, props.CurrentSession.ID, len(props.Messages) > 0, false)
+						} else {
+							@noAutoTitle(false)
 						}
 						<div class="edc-chat-header__sub">
 							// Sur petit écran, la date est masquée (CSS) : elle coûte une

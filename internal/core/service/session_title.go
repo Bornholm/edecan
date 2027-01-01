@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"edecan/internal/core/model"
 )
@@ -20,7 +21,7 @@ const (
 // Retourne une chaîne vide s'il est trop tôt pour titrer, ou si le modèle n'a
 // rien proposé d'exploitable.
 //
-// Un titre existant n'est jamais remplacé, y compris s'il a été saisi pendant
+// Un titre existant n'est jamais remplacé ici (cf. dropStaleTitle), y compris s'il a été saisi pendant
 // la rédaction : c'est alors lui qui est retourné.
 func (s *ChatService) EnsureTitle(ctx context.Context, sessionID model.SessionID, userID model.UserID) (string, error) {
 	sess, err := getOwnedSession(ctx, s.sessions, sessionID, userID)
@@ -74,6 +75,16 @@ func (s *ChatService) EnsureTitle(ctx context.Context, sessionID model.SessionID
 		return "", nil
 	}
 
+	// La première question a pu être corrigée pendant la rédaction : ce titre
+	// porterait sur l'ancienne.
+	all, err = s.messages.ListBySession(ctx, sessionID)
+	if err != nil {
+		return "", err
+	}
+	if !sameExchanges(history, titleContext(all)) {
+		return "", nil
+	}
+
 	saved, err := s.sessions.SetTitle(ctx, sessionID, userID, title, true)
 	if err != nil {
 		return "", err
@@ -119,6 +130,28 @@ func titleContext(all []*model.Message) []model.Message {
 		return nil
 	}
 	return history
+}
+
+// sameExchanges indique si b commence par les échanges de a : la conversation a
+// pu se poursuivre, mais pas être réécrite.
+func sameExchanges(a, b []model.Message) bool {
+	return len(b) >= len(a) && slices.EqualFunc(a, b[:len(a)], func(x, y model.Message) bool {
+		return x.Role == y.Role && x.Content == y.Content
+	})
+}
+
+// dropStaleTitle retire le titre rédigé par l'agent quand la conversation ne
+// contient plus aucune réponse : il portait sur une question qui vient d'être
+// réécrite. Un nouveau sera demandé après la prochaine réponse.
+func (s *ChatService) dropStaleTitle(ctx context.Context, sessionID model.SessionID, userID model.UserID) error {
+	all, err := s.messages.ListBySession(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if titleContext(all) != nil {
+		return nil
+	}
+	return s.sessions.ClearAutoTitle(ctx, sessionID, userID)
 }
 
 // RenameSession remplace le titre de la session par celui saisi par son
