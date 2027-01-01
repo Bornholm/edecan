@@ -7,11 +7,14 @@ import (
 	"testing"
 
 	"github.com/bornholm/genai/llm"
+	"github.com/revrost/go-openrouter"
 
 	"edecan/internal/core/port"
 )
 
 func TestExplainedByProvider(t *testing.T) {
+	upstream := openrouter.ProviderError{"error": map[string]any{"message": "Contenu refusé"}}
+	silent := openrouter.ProviderError{"code": 1}
 	for name, tc := range map[string]struct {
 		err  error
 		want string
@@ -23,6 +26,10 @@ func TestExplainedByProvider(t *testing.T) {
 		"page HTML":    {llm.NewHTTPError(502, "<html>Bad Gateway</html>"), ""},
 		"autre erreur": {errors.New("connexion refusée"), ""},
 		"message long": {llm.NewHTTPError(400, `{"error":"`+strings.Repeat("a", 900)+`"}`), strings.Repeat("a", 499) + "…"},
+		"lignes":       {llm.NewHTTPError(400, `{"error":"Un\rdeux\r\ntrois"}`), "Un deux trois"},
+		"openrouter":   {&openrouter.APIError{Message: "Crédit insuffisant"}, "Crédit insuffisant"},
+		"routé":        {&openrouter.APIError{Message: "Provider returned error", ProviderError: &upstream}, "Contenu refusé"},
+		"routé, muet":  {&openrouter.APIError{Message: "Provider returned error", ProviderError: &silent}, "Provider returned error"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := fmt.Errorf("complétion: %w", explainedByProvider(fmt.Errorf("appel: %w", tc.err)))

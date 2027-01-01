@@ -19,7 +19,9 @@ const maxProviderMessageLength = 500
 // explainedByProvider joint à err le message du fournisseur, s'il en a donné un
 // (cf. port.ProviderError). Sinon, retourne err inchangée.
 func explainedByProvider(err error) error {
-	message := strings.TrimSpace(providerMessage(err))
+	// Une seule ligne : un retour chariot isolé couperait l'événement SSE qui
+	// porte le message.
+	message := strings.Join(strings.Fields(providerMessage(err)), " ")
 	if message == "" {
 		return err
 	}
@@ -31,6 +33,13 @@ func explainedByProvider(err error) error {
 func providerMessage(err error) string {
 	var apiErr *openrouter.APIError
 	if errors.As(err, &apiErr) {
+		// Le message d'OpenRouter est souvent générique ; celui du fournisseur
+		// vers lequel il a routé, quand il le transmet, porte la cause.
+		if apiErr.ProviderError != nil {
+			if text, ok := apiErr.ProviderError.Message().(string); ok && text != "" {
+				return text
+			}
+		}
 		return apiErr.Message
 	}
 	var httpErr *llm.HTTPError
