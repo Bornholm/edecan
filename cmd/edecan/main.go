@@ -125,6 +125,28 @@ func main() {
 	secure := strings.HasPrefix(cfg.Server.BaseURL, "https://")
 	sessionStore := auth.NewCookieSessionStore([]byte(cfg.Server.SessionSecret), users, secure)
 
+	// Signalement de conversation — optionnel, comme les autres envois de courriel.
+	var reportService *service.ReportService
+	if cfg.Reports.Enabled {
+		sender := cfg.ReportSender()
+		if sender.SMTP.InsecureSkipVerify {
+			logger.Warn("vérification du certificat SMTP désactivée — les signalements transitent vers un serveur dont l'identité n'est pas garantie",
+				"host", sender.SMTP.Host)
+		}
+		reportService = service.NewReportService(
+			gormrepo.NewReportRepository(db), sessions, chatService,
+			newMailer(sender.From, sender.FromName, sender.SMTP),
+			reg.ProjectByID, reg.Agents, auth.MatchesPattern,
+			service.ReportOptions{
+				Recipients: sender.Recipients,
+				Readers:    sender.Readers,
+				Retention:  time.Duration(sender.RetentionDays) * 24 * time.Hour,
+				BaseURL:    cfg.Server.BaseURL,
+			},
+			logger,
+		)
+	}
+
 	// Authentification par lien magique — optionnelle : laissée désactivée,
 	// magicLinkService reste nil et ses routes ne sont pas enregistrées.
 	var magicLinkService *service.MagicLinkService
@@ -150,9 +172,10 @@ func main() {
 			Brand:              layout.BrandTitle,
 		})
 		// Un lien n'est émis que pour une adresse déjà membre d'un projet —
-		// l'appartenance est résolue par le registre, à partir de la config.
+		// l'appartenance est résolue par le registre, à partir de la config —, ou
+		// autorisée à lire les conversations signalées.
 		isMember := func(email string) bool {
-			return len(reg.ProjectsForEmail(email)) > 0
+			return len(reg.ProjectsForEmail(email)) > 0 || reportService != nil && reportService.CanRead(email)
 		}
 		magicLinkService = service.NewMagicLinkService(
 			magicLinks, mailer, isMember,
@@ -176,17 +199,7 @@ func main() {
 		}
 		notifier := service.NewTicketNotifier(
 			reg.TicketBackends, ticketMappings, users,
-			mail.NewSMTPMailer(mail.Config{
-				Host:               sender.SMTP.Host,
-				Port:               sender.SMTP.Port,
-				Username:           sender.SMTP.Username,
-				Password:           sender.SMTP.Password,
-				Encryption:         sender.SMTP.Encryption,
-				InsecureSkipVerify: sender.SMTP.InsecureSkipVerify,
-				From:               sender.From,
-				FromName:           sender.FromName,
-				Brand:              layout.BrandTitle,
-			}),
+			newMailer(sender.From, sender.FromName, sender.SMTP),
 			canAccess, cfg.Server.BaseURL, logger,
 		)
 		go notifier.Run(ctx, time.Duration(sender.PollIntervalSeconds)*time.Second)
@@ -212,6 +225,7 @@ func main() {
 		TicketService:           ticketService,
 		HandoverService:         handoverService,
 		ShareService:            shareService,
+		ReportService:           reportService,
 		ChatMediaService:        chatMediaService,
 		AttachmentService:       attachmentService,
 		MagicLinkService:        magicLinkService,
@@ -241,6 +255,11 @@ func main() {
 	mux.HandleFunc("GET /chat/media/{ref}", h.ChatMediaHandler)
 	mux.HandleFunc("GET /chat/attachments/{ref}", h.ChatAttachmentHandler)
 	mux.Handle("GET /static/", static.Handler())
+	// Hors RequireAuth : le handler exige lui-même une session, pour ramener au
+	// signalement un administrateur qui doit d'abord se connecter.
+	if reportService != nil {
+		mux.HandleFunc("GET /reports/{token}", h.DownloadReport)
+	}
 
 	// Routes protégées — aucune ressource accessible sans session valide
 	// (SPEC §Sécurité).
@@ -269,6 +288,10 @@ func main() {
 	protected.HandleFunc("POST /projects/{slug}/chat/{sessionID}/handover", h.HandoverSubmit)
 	protected.HandleFunc("POST /projects/{slug}/chat/{sessionID}/share", h.ShareCreateHandler)
 	protected.HandleFunc("POST /projects/{slug}/chat/{sessionID}/share/revoke", h.ShareRevokeHandler)
+	if reportService != nil {
+		protected.HandleFunc("GET /projects/{slug}/chat/{sessionID}/report", h.ReportForm)
+		protected.HandleFunc("POST /projects/{slug}/chat/{sessionID}/report", h.SubmitReport)
+	}
 
 	protected.HandleFunc("GET /projects/{slug}/tickets", h.TicketsList)
 	protected.HandleFunc("GET /projects/{slug}/tickets/count", h.TicketCount)
@@ -291,4 +314,19 @@ func main() {
 		logger.Error("serveur HTTP", "error", err)
 		os.Exit(1)
 	}
+}
+
+// newMailer construit l'expéditeur des courriels de suivi et de signalement.
+func newMailer(from string, fromName i18n.Localized, smtp config.SMTPConfig) *mail.SMTPMailer {
+	return mail.NewSMTPMailer(mail.Config{
+		Host:               smtp.Host,
+		Port:               smtp.Port,
+		Username:           smtp.Username,
+		Password:           smtp.Password,
+		Encryption:         smtp.Encryption,
+		InsecureSkipVerify: smtp.InsecureSkipVerify,
+		From:               from,
+		FromName:           fromName,
+		Brand:              layout.BrandTitle,
+	})
 }

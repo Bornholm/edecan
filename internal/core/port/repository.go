@@ -162,3 +162,15 @@ type ShareRepository interface {
 	// existant plutôt que d'en multiplier (idempotence côté service).
 	FindActiveBySession(ctx context.Context, sessionID model.SessionID) (*model.SharedConversation, error)
 }
+
+// ReportRepository persiste les signalements de conversation. Il ne filtre pas
+// par utilisateur : la couche service réserve leur lecture aux administrateurs
+// désignés, et leur création au propriétaire de la session.
+type ReportRepository interface {
+	Save(ctx context.Context, r *model.ConversationReport) error
+	// FindByToken retourne (nil, nil) si aucun signalement ne correspond.
+	FindByToken(ctx context.Context, token string) (*model.ConversationReport, error)
+	Delete(ctx context.Context, id model.ReportID) error
+	// DeleteBefore efface les signalements antérieurs à before.
+	DeleteBefore(ctx context.Context, before time.Time) error
+}

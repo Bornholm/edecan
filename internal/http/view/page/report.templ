@@ -1,0 +1,108 @@
+package page
+
+import (
+	"strconv"
+
+	"edecan/internal/http/view/layout"
+	"edecan/internal/i18n"
+)
+
+// ReportModalProps configure la fenêtre de signalement.
+type ReportModalProps struct {
+	Action    string
+	MaxLength int
+	Comment   string
+	// Error est le message à afficher sous la saisie. Sent indique que le
+	// signalement est parti : la fenêtre ne montre plus que la confirmation.
+	Error string
+	Sent  bool
+}
+
+// ReportModal est la fenêtre « Signaler un dysfonctionnement », rendue dans
+// #modal-root.
+templ ReportModal(props ReportModalProps) {
+	<div class="edc-modal-backdrop">
+		<div class="edc-modal" role="dialog" aria-modal="true" aria-labelledby="report-title">
+			<div class="edc-modal__header">
+				<div>
+					<h3 id="report-title" class="edc-modal__title">{ i18n.T(ctx, "report.title") }</h3>
+					if !props.Sent {
+						<p class="edc-modal__subtitle">{ i18n.T(ctx, "report.subtitle") }</p>
+					}
+				</div>
+				<button type="button" class="edc-modal__close" onclick="document.getElementById('modal-root').innerHTML=''" aria-label={ i18n.T(ctx, "common.close") }>
+					<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+						<path d="M18 6L6 18M6 6l12 12"></path>
+					</svg>
+				</button>
+			</div>
+			if props.Sent {
+				<div class="edc-modal__body" role="status">
+					<p class="edc-share__hint edc-share__hint--intro">{ i18n.T(ctx, "report.sent") }</p>
+				</div>
+				<div class="edc-modal__footer">
+					<button type="button" class="edc-btn edc-btn--secondary edc-btn--md" onclick="document.getElementById('modal-root').innerHTML=''">
+						{ i18n.T(ctx, "common.close") }
+					</button>
+				</div>
+			} else {
+				// L'envoi attend le serveur de courriel : le bouton est désactivé
+				// entre-temps, pour ne pas signaler deux fois.
+				<form
+					class="edc-modal__body"
+					hx-post={ string(templ.SafeURL(props.Action)) }
+					hx-target="#modal-root"
+					hx-swap="innerHTML"
+					hx-disabled-elt="find button[type=submit]"
+				>
+					<div class={ "edc-field", templ.KV("edc-field--error", props.Error != "") }>
+						<label class="edc-field__label" for="report-comment">{ i18n.T(ctx, "report.comment_label") }</label>
+						<textarea
+							id="report-comment"
+							class="edc-textarea"
+							name="comment"
+							rows="6"
+							required
+							data-edc-autofocus
+							maxlength={ strconv.Itoa(props.MaxLength) }
+							placeholder={ i18n.T(ctx, "report.comment_placeholder") }
+							aria-describedby="report-helper"
+						>{ props.Comment }</textarea>
+						<p id="report-helper" class="edc-field__helper">
+							if props.Error != "" {
+								<span role="alert">{ props.Error }</span>
+							} else {
+								{ i18n.T(ctx, "report.privacy") }
+							}
+						</p>
+					</div>
+					<div class="edc-modal__footer edc-modal__footer--flush">
+						<button type="button" class="edc-btn edc-btn--ghost edc-btn--md" onclick="document.getElementById('modal-root').innerHTML=''">
+							{ i18n.T(ctx, "common.cancel") }
+						</button>
+						<button type="submit" class="edc-btn edc-btn--primary edc-btn--md">
+							{ i18n.T(ctx, "report.submit") }
+						</button>
+					</div>
+				</form>
+			}
+		</div>
+	</div>
+}
+
+// ReportReady propose le téléchargement à un administrateur qui vient de se
+// connecter pour l'obtenir.
+templ ReportReady(href string) {
+	@layout.Base(i18n.T(ctx, "report.ready_title")) {
+		<div class="edc-login">
+			<div class="edc-login__card">
+				<div class="edc-login__brand">
+					<span class="edc-login__name">{ layout.BrandTitle }</span>
+				</div>
+				<h1 class="edc-empty-state__title">{ i18n.T(ctx, "report.ready_title") }</h1>
+				<p class="edc-login__subtitle">{ i18n.T(ctx, "report.ready_body") }</p>
+				<a class="edc-btn edc-btn--primary edc-btn--md edc-btn--full" href={ templ.SafeURL(href) }>{ i18n.T(ctx, "mail.report.cta") }</a>
+			</div>
+		</div>
+	}
+}

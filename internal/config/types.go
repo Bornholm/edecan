@@ -19,6 +19,7 @@ type Config struct {
 	IdPs             []IdPConfig             `yaml:"idps"`
 	MagicLink        MagicLinkConfig         `yaml:"magic_link"`
 	Notifications    NotificationsConfig     `yaml:"notifications"`
+	Reports          ReportsConfig           `yaml:"reports"`
 	Agents           []AgentConfig           `yaml:"agents"`
 	AttachmentStores []AttachmentStoreConfig `yaml:"attachment_stores"`
 	TicketBackends   []TicketBackendConfig   `yaml:"ticket_backends"`
@@ -196,6 +197,50 @@ func (c *Config) NotificationSender() NotificationsConfig {
 		n.PollIntervalSeconds = DefaultPollIntervalSeconds
 	}
 	return n
+}
+
+// ReportsConfig active le signalement d'une conversation par son utilisateur : un
+// courriel prévient chaque adresse de Recipients, avec un lien pour télécharger
+// la conversation. From, FromName et SMTP reprennent les réglages de
+// notifications, puis de magic_link, s'ils sont omis (cf. Config.ReportSender).
+//
+// Le téléchargement exige d'être connecté avec une adresse de Recipients, ou qui
+// correspond à un motif de Readers — utile quand Recipients désigne une liste de
+// diffusion, avec laquelle personne ne se connecte.
+//
+// RetentionDays est la durée de conservation des conversations signalées (défaut
+// DefaultReportRetentionDays).
+type ReportsConfig struct {
+	Enabled       bool           `yaml:"enabled"`
+	Recipients    []string       `yaml:"recipients"`
+	Readers       []string       `yaml:"readers"`
+	RetentionDays int            `yaml:"retention_days"`
+	From          string         `yaml:"from"`
+	FromName      i18n.Localized `yaml:"from_name"`
+	SMTP          SMTPConfig     `yaml:"smtp"`
+}
+
+// DefaultReportRetentionDays est la durée appliquée quand
+// ReportsConfig.RetentionDays n'est pas renseigné.
+const DefaultReportRetentionDays = 90
+
+// ReportSender retourne la configuration des signalements, complétée de celle des
+// notifications et des liens de connexion.
+func (c *Config) ReportSender() ReportsConfig {
+	r, n := c.Reports, c.NotificationSender()
+	if r.From == "" {
+		r.From = n.From
+	}
+	if r.FromName.Empty() {
+		r.FromName = n.FromName
+	}
+	if r.SMTP.Host == "" {
+		r.SMTP = n.SMTP
+	}
+	if r.RetentionDays == 0 {
+		r.RetentionDays = DefaultReportRetentionDays
+	}
+	return r
 }
 
 // SMTPConfig décrit le serveur de courriel sortant. Username/Password

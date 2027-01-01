@@ -1,0 +1,15 @@
+{{ T "mail.magic_link.greeting" }}
+
+{{ T "mail.report.intro" "Reporter" .Reporter "Project" .Project }}
+{{ .Title }}
+
+{{ .Comment }}
+
+{{ T "mail.report.open_link" }}
+
+{{ .URL }}
+
+{{ T "mail.report.disclaimer" "Date" .ExpiresOn }}
+
+--
+{{ .Brand }}

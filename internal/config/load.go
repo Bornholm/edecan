@@ -2,7 +2,9 @@ package config
 
 import (
 	"fmt"
+	"net/mail"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 
@@ -131,6 +133,12 @@ func (c *Config) Validate() error {
 		}
 		if sender.PollIntervalSeconds < 0 {
 			return fmt.Errorf("notifications: poll_interval_seconds ne peut être négatif")
+		}
+	}
+
+	if c.Reports.Enabled {
+		if err := c.validateReports(); err != nil {
+			return fmt.Errorf("reports: %w", err)
 		}
 	}
 
@@ -334,6 +342,37 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	return nil
+}
+
+func (c *Config) validateReports() error {
+	// Le courriel renvoie vers le téléchargement par un lien absolu.
+	if c.Server.BaseURL == "" {
+		return fmt.Errorf("server.base_url est requis pour composer le lien envoyé")
+	}
+	if len(c.Reports.Recipients) == 0 {
+		return fmt.Errorf("recipients est requis")
+	}
+	for _, recipient := range c.Reports.Recipients {
+		if addr, err := mail.ParseAddress(recipient); err != nil || addr.Address != recipient {
+			return fmt.Errorf("recipients: adresse %q invalide", recipient)
+		}
+	}
+	for _, pattern := range c.Reports.Readers {
+		if _, err := path.Match(pattern, ""); err != nil || pattern == "" {
+			return fmt.Errorf("readers: motif %q invalide", pattern)
+		}
+	}
+	sender := c.ReportSender()
+	if sender.From == "" {
+		return fmt.Errorf("from est requis (ici, dans notifications ou dans magic_link)")
+	}
+	if err := sender.SMTP.validate(); err != nil {
+		return fmt.Errorf("%w (ici, dans notifications ou dans magic_link)", err)
+	}
+	if sender.RetentionDays < 0 {
+		return fmt.Errorf("retention_days ne peut être négatif")
+	}
 	return nil
 }
 

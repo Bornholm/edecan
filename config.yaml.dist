@@ -143,6 +143,26 @@ notifications:
   #  host: "smtp.exemple.com"
   #  port: 587
 
+# Signalement d'une conversation (optionnel) : l'utilisateur décrit un
+# dysfonctionnement, et chaque destinataire reçoit son commentaire avec un lien
+# pour télécharger la conversation au format JSON, appels et résultats d'outils
+# compris. Une copie de la conversation est conservée : elle reste examinable
+# même si l'utilisateur la corrige ou la supprime ensuite.
+reports:
+  enabled: false
+  recipients:
+    - "admin@exemple.com"
+  # Le téléchargement exige d'être connecté avec l'adresse d'un destinataire.
+  # readers ouvre ce droit à d'autres adresses, par motif (mêmes jokers que
+  # membership) — nécessaire quand recipients désigne une liste de diffusion.
+  # Ces fichiers peuvent contenir des données internes renvoyées par les outils.
+  #readers:
+  #  - "*@exemple.com"
+  # Durée de conservation des conversations signalées, en jours (défaut 90).
+  retention_days: 90
+  # from, from_name et smtp : mêmes réglages que dans notifications, puis
+  # magic_link, dont ils reprennent les valeurs s'ils sont omis.
+
 agents:
   - name: support-generaliste
     provider: openai
