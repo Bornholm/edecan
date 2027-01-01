@@ -432,10 +432,14 @@ func writeStreamError(w http.ResponseWriter, flusher http.Flusher, r *http.Reque
 }
 
 // friendlyStreamError traduit une erreur interne de génération en message
-// français actionnable, sans détail technique (l'erreur brute est logguée à
-// part par l'appelant). PLAN §1.4.
+// actionnable, sans détail technique (l'erreur brute est logguée à part par
+// l'appelant). PLAN §1.4. Quand le fournisseur a expliqué son refus, c'est son
+// message qui est montré : lui seul dit quoi faire.
 func friendlyStreamError(ctx context.Context, err error) string {
+	var explained *port.ProviderError
 	switch {
+	case errors.As(err, &explained):
+		return explained.Message
 	case errors.Is(err, context.DeadlineExceeded):
 		return i18n.T(ctx, "stream.error_timeout")
 	case errors.Is(err, context.Canceled):
