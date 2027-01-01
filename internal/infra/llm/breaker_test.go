@@ -233,6 +233,10 @@ func TestBreakerSuspensionHolds(t *testing.T) {
 		suspended("pendant un essai plus long que la pause")
 		b.record(true, outage)
 		suspended("après un essai en échec")
+		time.Sleep(31 * time.Second)
+		if probe, ok := b.allow(); !probe || !ok {
+			t.Error("aucun nouvel essai après la pause")
+		}
 	})
 }
 
@@ -243,7 +247,16 @@ func (panickingClient) ChatCompletion(context.Context, ...llm.ChatCompletionOpti
 	panic("client")
 }
 
+func (panickingClient) ChatCompletionStream(context.Context, ...llm.ChatCompletionOptionFunc) (<-chan llm.StreamChunk, error) {
+	panic("client")
+}
+
 func TestBreakerSurvivesPanic(t *testing.T) {
+	t.Run("appel", func(t *testing.T) { testBreakerSurvivesPanic(t, false) })
+	t.Run("flux", func(t *testing.T) { testBreakerSurvivesPanic(t, true) })
+}
+
+func testBreakerSurvivesPanic(t *testing.T, streaming bool) {
 	synctest.Test(t, func(t *testing.T) {
 		b := newBreaker(panickingClient{}, 1, 30*time.Second)
 		for range 3 {
@@ -253,7 +266,11 @@ func TestBreakerSurvivesPanic(t *testing.T) {
 						t.Error("appel suspendu pour de bon après une panique")
 					}
 				}()
-				b.ChatCompletion(t.Context())
+				if streaming {
+					b.ChatCompletionStream(t.Context())
+				} else {
+					b.ChatCompletion(t.Context())
+				}
 			}()
 			time.Sleep(31 * time.Second)
 		}

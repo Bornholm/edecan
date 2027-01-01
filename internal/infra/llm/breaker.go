@@ -68,11 +68,19 @@ func (b *breaker) ChatCompletionStream(ctx context.Context, funcs ...llm.ChatCom
 	if !ok {
 		return nil, errProviderSuspended
 	}
+	opened := false
+	err := errCallAborted
+	defer func() {
+		if !opened {
+			b.record(probe, err)
+		}
+	}()
 	stream, err := b.Client.ChatCompletionStream(ctx, funcs...)
 	if err != nil {
-		b.record(probe, err)
 		return nil, err
 	}
+	// Le résultat est désormais noté par le relais.
+	opened = true
 
 	out := make(chan llm.StreamChunk)
 	go func() {
@@ -125,7 +133,9 @@ func (b *breaker) allow() (probe, ok bool) {
 	return true, true
 }
 
-// record tient compte du résultat d'un appel.
+// record tient compte du résultat d'un appel. Un délai dépassé compte comme une
+// panne, même si c'est celui de l'appelant : un fournisseur qui ne répond plus ne
+// se voit pas autrement.
 func (b *breaker) record(probe bool, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
