@@ -150,7 +150,7 @@ func TestBreakerAllowsConcurrentCalls(t *testing.T) {
 func TestBreakerSingleProbe(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := newBreaker(slowClient{}, 1, 30*time.Second)
-		b.record(errors.New("panne"))
+		b.record(false, errors.New("panne"))
 		time.Sleep(31 * time.Second)
 		go b.ChatCompletion(t.Context())
 		synctest.Wait()
@@ -203,4 +203,59 @@ func TestBreakerStreamWithoutFinalChunk(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Un essai plus long que la pause reste le seul, et ce que deviennent les appels
+// partis avant la suspension ne la modifie pas.
+func TestBreakerSuspensionHolds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBreaker(nil, 2, 30*time.Second)
+		outage := errors.New("panne")
+		suspended := func(when string) {
+			t.Helper()
+			if _, ok := b.allow(); ok {
+				t.Errorf("appel permis %s", when)
+			}
+		}
+		b.record(false, outage)
+		b.record(false, outage)
+
+		b.record(false, context.Canceled)
+		suspended("après l'abandon d'un autre appel")
+		time.Sleep(20 * time.Second)
+		b.record(false, outage)
+		time.Sleep(11 * time.Second)
+		if probe, ok := b.allow(); !probe || !ok {
+			t.Fatal("pause prolongée par un échec tardif")
+		}
+		time.Sleep(time.Minute)
+		b.record(false, context.Canceled)
+		suspended("pendant un essai plus long que la pause")
+		b.record(true, outage)
+		suspended("après un essai en échec")
+	})
+}
+
+// panickingClient panique à chaque appel.
+type panickingClient struct{ llm.Client }
+
+func (panickingClient) ChatCompletion(context.Context, ...llm.ChatCompletionOptionFunc) (llm.ChatCompletionResponse, error) {
+	panic("client")
+}
+
+func TestBreakerSurvivesPanic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBreaker(panickingClient{}, 1, 30*time.Second)
+		for range 3 {
+			func() {
+				defer func() {
+					if recover() == nil {
+						t.Error("appel suspendu pour de bon après une panique")
+					}
+				}()
+				b.ChatCompletion(t.Context())
+			}()
+			time.Sleep(31 * time.Second)
+		}
+	})
 }

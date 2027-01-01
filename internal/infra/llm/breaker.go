@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -15,6 +16,8 @@ import (
 // errProviderSuspended est rendue sans appeler le fournisseur, tant qu'il est
 // tenu pour indisponible.
 var errProviderSuspended = errors.New("fournisseur LLM en échec répété, appels suspendus")
+
+var errCallAborted = errors.New("appel au fournisseur LLM interrompu")
 
 // breaker suspend les appels à un fournisseur durablement indisponible, pour
 // échouer tout de suite au lieu de faire attendre chaque utilisateur.
@@ -35,8 +38,9 @@ type breaker struct {
 	mu       sync.Mutex
 	failures int
 	// retryAt est l'heure à laquelle un appel d'essai est permis, une fois
-	// maxFailures atteint.
+	// maxFailures atteint. probing indique que cet essai est en cours.
 	retryAt time.Time
+	probing bool
 }
 
 func newBreaker(client llm.Client, maxFailures int, pause time.Duration) *breaker {
@@ -45,23 +49,28 @@ func newBreaker(client llm.Client, maxFailures int, pause time.Duration) *breake
 
 // ChatCompletion implémente llm.Client.
 func (b *breaker) ChatCompletion(ctx context.Context, funcs ...llm.ChatCompletionOptionFunc) (llm.ChatCompletionResponse, error) {
-	if !b.allow() {
+	probe, ok := b.allow()
+	if !ok {
 		return nil, errProviderSuspended
 	}
+	// Noté quoi qu'il arrive : un essai dont la fin se perdrait dans une panique
+	// suspendrait l'agent pour de bon.
+	err := errCallAborted
+	defer func() { b.record(probe, err) }()
 	resp, err := b.Client.ChatCompletion(ctx, funcs...)
-	b.record(err)
 	return resp, err
 }
 
 // ChatCompletionStream implémente llm.Client. Le résultat n'est connu qu'à la
 // fin du flux : les fragments sont relayés pour l'observer.
 func (b *breaker) ChatCompletionStream(ctx context.Context, funcs ...llm.ChatCompletionOptionFunc) (<-chan llm.StreamChunk, error) {
-	if !b.allow() {
+	probe, ok := b.allow()
+	if !ok {
 		return nil, errProviderSuspended
 	}
 	stream, err := b.Client.ChatCompletionStream(ctx, funcs...)
 	if err != nil {
-		b.record(err)
+		b.record(probe, err)
 		return nil, err
 	}
 
@@ -75,13 +84,13 @@ func (b *breaker) ChatCompletionStream(ctx context.Context, funcs ...llm.ChatCom
 			answered = true
 			if err := chunk.Error(); !known && (err != nil || chunk.IsComplete()) {
 				known = true
-				b.record(err)
+				b.record(probe, err)
 			}
 			select {
 			case out <- chunk:
 			case <-ctx.Done():
 				if !known {
-					b.record(ctx.Err())
+					b.record(probe, ctx.Err())
 				}
 				return
 			}
@@ -94,47 +103,61 @@ func (b *breaker) ChatCompletionStream(ctx context.Context, funcs ...llm.ChatCom
 			if err == nil && !answered {
 				err = io.ErrUnexpectedEOF
 			}
-			b.record(err)
+			b.record(probe, err)
 		}
 	}()
 	return out, nil
 }
 
-// allow indique si un appel peut partir. Après une pause, un seul est permis : le
-// suivant attend son résultat, ou une nouvelle pause.
-func (b *breaker) allow() bool {
+// allow indique si un appel peut partir, et s'il sert d'essai. Après une pause,
+// un seul essai est permis : les autres appels attendent qu'il aboutisse. Tout
+// appel permis doit être suivi de record.
+func (b *breaker) allow() (probe, ok bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.failures < b.maxFailures {
-		return true
+		return false, true
 	}
-	now := time.Now()
-	if now.Before(b.retryAt) {
-		return false
+	if b.probing || time.Now().Before(b.retryAt) {
+		return false, false
 	}
-	b.retryAt = now.Add(b.pause)
-	return true
+	b.probing = true
+	return true, true
 }
 
 // record tient compte du résultat d'un appel.
-func (b *breaker) record(err error) {
+func (b *breaker) record(probe bool, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if probe {
+		b.probing = false
+	}
+	suspended := b.failures >= b.maxFailures
 	switch {
 	case errors.Is(err, context.Canceled):
 		// L'utilisateur est parti : rien n'est su du fournisseur. Si c'était
-		// l'appel d'essai, le suivant le remplace.
-		b.retryAt = time.Time{}
+		// l'essai, l'appel suivant le remplace.
 	case err == nil, isRequestRefused(err):
 		b.failures = 0
+		if suspended {
+			slog.Info("fournisseur LLM rétabli, reprise des appels")
+		}
+	case suspended && !probe:
+		// Appel parti avant la suspension : il n'apprend rien de plus, et ne doit
+		// pas la prolonger.
 	default:
 		b.failures++
-		b.retryAt = time.Now().Add(b.pause)
+		if b.failures >= b.maxFailures {
+			b.retryAt = time.Now().Add(b.pause)
+			slog.Warn("fournisseur LLM en échec répété, appels suspendus", "duration", b.pause, "error", err)
+		}
 	}
 }
 
 // isRequestRefused indique que le fournisseur a répondu, mais refusé cette
-// demande-là (4xx). Une limite de débit ou un délai dépassé sont des pannes.
+// demande-là (4xx). Une limite de débit ou un délai dépassé sont des pannes. Une
+// clé invalide ou un crédit épuisé n'en sont pas ici : la réponse est immédiate,
+// suspendre les appels ne ferait que masquer le message du fournisseur.
 func isRequestRefused(err error) bool {
 	status, _ := openrouter.HTTPStatusCode(err)
 	var httpErr *llm.HTTPError
