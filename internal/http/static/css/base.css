@@ -5,9 +5,12 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 /* Barres de défilement fines, aux couleurs du thème : celles du système tranchent
-   avec lui, surtout en sombre. scrollbar-color s'hérite, pas scrollbar-width. */
-* { scrollbar-width: thin; }
-html { scrollbar-color: var(--border-strong) transparent; }
+   avec lui, surtout en sombre. Posées sur chaque élément, elles suivent aussi un
+   jeton qu'un thème redéfinit dans une zone. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--fg-3) transparent;
+}
 
 html, body {
   margin: 0;
