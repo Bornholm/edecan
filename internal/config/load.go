@@ -7,6 +7,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -136,6 +137,10 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	// La purge a lieu même signalements désactivés (cf. service.PurgeReports).
+	if c.Reports.RetentionDays < 0 {
+		return fmt.Errorf("reports: retention_days ne peut être négatif")
+	}
 	if c.Reports.Enabled {
 		if err := c.validateReports(); err != nil {
 			return fmt.Errorf("reports: %w", err)
@@ -353,9 +358,12 @@ func (c *Config) validateReports() error {
 	if len(c.Reports.Recipients) == 0 {
 		return fmt.Errorf("recipients est requis")
 	}
-	for _, recipient := range c.Reports.Recipients {
+	for i, recipient := range c.Reports.Recipients {
 		if addr, err := mail.ParseAddress(recipient); err != nil || addr.Address != recipient {
 			return fmt.Errorf("recipients: adresse %q invalide", recipient)
+		}
+		if slices.ContainsFunc(c.Reports.Recipients[:i], func(other string) bool { return strings.EqualFold(other, recipient) }) {
+			return fmt.Errorf("recipients: adresse %q en double", recipient)
 		}
 	}
 	for _, pattern := range c.Reports.Readers {
@@ -369,9 +377,6 @@ func (c *Config) validateReports() error {
 	}
 	if err := sender.SMTP.validate(); err != nil {
 		return fmt.Errorf("%w (ici, dans notifications ou dans magic_link)", err)
-	}
-	if sender.RetentionDays < 0 {
-		return fmt.Errorf("retention_days ne peut être négatif")
 	}
 	return nil
 }

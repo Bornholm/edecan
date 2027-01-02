@@ -29,6 +29,7 @@ func TestReports(t *testing.T) {
 		"base_url":       func(c *Config) { c.Server.BaseURL = "" },
 		"recipients est": func(c *Config) { c.Reports.Recipients = nil },
 		"adresse":        func(c *Config) { c.Reports.Recipients = []string{"Admin <admin@example.test>"} },
+		"en double":      func(c *Config) { c.Reports.Recipients = []string{"a@example.test", "A@example.test"} },
 		"motif":          func(c *Config) { c.Reports.Readers = []string{"[a"} },
 		"from est":       func(c *Config) { c.MagicLink.From = "" },
 		"smtp.host":      func(c *Config) { c.MagicLink.SMTP = SMTPConfig{} },

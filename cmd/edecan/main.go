@@ -126,6 +126,9 @@ func main() {
 	sessionStore := auth.NewCookieSessionStore([]byte(cfg.Server.SessionSecret), users, secure)
 
 	// Signalement de conversation — optionnel, comme les autres envois de courriel.
+	reports := gormrepo.NewReportRepository(db)
+	reportRetention := time.Duration(cfg.ReportSender().RetentionDays) * 24 * time.Hour
+	go service.PurgeReports(ctx, reports, reportRetention, logger)
 	var reportService *service.ReportService
 	if cfg.Reports.Enabled {
 		sender := cfg.ReportSender()
@@ -134,18 +137,17 @@ func main() {
 				"host", sender.SMTP.Host)
 		}
 		reportService = service.NewReportService(
-			gormrepo.NewReportRepository(db), sessions, chatService,
+			reports, sessions, chatService,
 			newMailer(sender.From, sender.FromName, sender.SMTP),
 			reg.ProjectByID, reg.Agents, auth.MatchesPattern,
 			service.ReportOptions{
 				Recipients: sender.Recipients,
 				Readers:    sender.Readers,
-				Retention:  time.Duration(sender.RetentionDays) * 24 * time.Hour,
+				Retention:  reportRetention,
 				BaseURL:    cfg.Server.BaseURL,
 			},
 			logger,
 		)
-		go reportService.Run(ctx)
 	}
 
 	// Authentification par lien magique — optionnelle : laissée désactivée,

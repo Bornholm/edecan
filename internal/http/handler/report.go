@@ -16,15 +16,40 @@ import (
 // demandé.
 const reportCookieName = "edecan_report"
 
-// ReportForm ouvre la fenêtre « Signaler un dysfonctionnement ».
-func (h *Handlers) ReportForm(w http.ResponseWriter, r *http.Request) {
+// maxReportFormBytes borne le formulaire de signalement : un commentaire de
+// longueur maximale tient dessous même si chaque caractère y est encodé (%XX).
+const maxReportFormBytes = 128 << 10
+
+// reportedSession retourne la session à signaler, si elle relève du projet de la
+// route et que l'utilisateur en est toujours membre. Sinon elle répond et
+// retourne false.
+func (h *Handlers) reportedSession(w http.ResponseWriter, r *http.Request) (model.SessionID, bool) {
 	sessionID, err := parseSessionID(r.PathValue("sessionID"))
 	if err != nil {
 		http.NotFound(w, r)
-		return
+		return 0, false
 	}
-	if _, err := h.ChatService.GetSession(r.Context(), sessionID, currentUser(r).ID); err != nil {
+	user := currentUser(r)
+	project, _, err := h.projectAndRole(r.Context(), r.PathValue("slug"), user)
+	if err != nil {
 		writeServiceError(w, r, err)
+		return 0, false
+	}
+	sess, err := h.ChatService.GetSession(r.Context(), sessionID, user.ID)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return 0, false
+	}
+	if sess.ProjectID != project.ID {
+		http.NotFound(w, r)
+		return 0, false
+	}
+	return sessionID, true
+}
+
+// ReportForm ouvre la fenêtre « Signaler un dysfonctionnement ».
+func (h *Handlers) ReportForm(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.reportedSession(w, r); !ok {
 		return
 	}
 	render(w, r, page.ReportModal(reportProps(r)))
@@ -34,15 +59,16 @@ func (h *Handlers) ReportForm(w http.ResponseWriter, r *http.Request) {
 // erreur est rendue dans la fenêtre, commentaire conservé.
 func (h *Handlers) SubmitReport(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	sessionID, err := parseSessionID(r.PathValue("sessionID"))
-	if err != nil {
-		http.NotFound(w, r)
+	sessionID, ok := h.reportedSession(w, r)
+	if !ok {
 		return
 	}
 
 	props := reportProps(r)
+	// Au-delà de la borne, la valeur lue est vide, donc refusée comme telle.
+	r.Body = http.MaxBytesReader(w, r.Body, maxReportFormBytes)
 	props.Comment = r.FormValue("comment")
-	err = h.ReportService.Create(ctx, sessionID, currentUser(r), props.Comment)
+	err := h.ReportService.Create(ctx, sessionID, currentUser(r), props.Comment)
 	switch {
 	case err == nil:
 		props.Sent = true

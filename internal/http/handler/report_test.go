@@ -20,6 +20,7 @@ import (
 	"edecan/internal/core/port"
 	"edecan/internal/core/service"
 	gormrepo "edecan/internal/infra/persistence/gorm"
+	"edecan/internal/registry"
 )
 
 // reportMailbox retient les courriels envoyés, et échoue pour les adresses de down.
@@ -73,7 +74,12 @@ func TestReportConversation(t *testing.T) {
 		}
 	}
 
-	projects := map[model.ProjectID]model.Project{"p": {ID: "p", Name: "Application", AgentID: "a"}}
+	members := []model.MembershipRule{{Pattern: "*@example.test", Role: model.RoleUser}}
+	projects := map[model.ProjectID]model.Project{
+		"p":     {ID: "p", Name: "Application", AgentID: "a", Membership: members},
+		"autre": {ID: "autre", Membership: members},
+		"ferme": {ID: "ferme"},
+	}
 	agents := map[model.AgentID]model.Agent{"a": {ID: "a", Provider: "openai", Model: "m", SystemPrompt: "consigne secrète"}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	mailbox := &reportMailbox{down: map[string]bool{}}
@@ -82,19 +88,21 @@ func TestReportConversation(t *testing.T) {
 		return service.NewReportService(gormrepo.NewReportRepository(db), sessions, chat, mailbox, projects, agents, auth.MatchesPattern,
 			service.ReportOptions{
 				Recipients: []string{"Admin@example.test", "liste@example.test"},
-				Readers:    []string{"*@interne.test"},
+				Readers:    []string{"*@Interne.test"},
 				Retention:  retention,
 				BaseURL:    "https://edecan.test/",
 			}, logger)
 	}
 	store := auth.NewCookieSessionStore([]byte("secret"), users, false)
-	h := &Handlers{ChatService: chat, ReportService: reportService(time.Hour), SessionStore: store, Logger: logger}
+	h := &Handlers{ChatService: chat, ReportService: reportService(time.Hour), SessionStore: store, Logger: logger,
+		Registry: &registry.Registry{ProjectByID: projects}}
 
+	slug := "p"
 	submit := func(who, comment string) (int, string) {
 		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(url.Values{"comment": {comment}}.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r = r.WithContext(auth.WithIdentity(r.Context(), people[who]))
-		r.SetPathValue("slug", "p")
+		r.SetPathValue("slug", slug)
 		r.SetPathValue("sessionID", "1")
 		w := httptest.NewRecorder()
 		h.SubmitReport(w, r)
@@ -108,8 +116,15 @@ func TestReportConversation(t *testing.T) {
 	if code, _ := submit("sacha", "Curieux"); code != http.StatusForbidden {
 		t.Errorf("conversation d'autrui signalée : %d", code)
 	}
+	for other, want := range map[string]int{"autre": http.StatusNotFound, "ferme": http.StatusForbidden} {
+		slug = other
+		if code, _ := submit("camille", "Mauvais projet"); code != want {
+			t.Errorf("signalement depuis le projet %q : %d, attendu %d", other, code, want)
+		}
+	}
+	slug = "p"
 	tooLong := strings.Repeat("é", model.MaxReportCommentLength+1)
-	for _, comment := range []string{" \r\n ", tooLong} {
+	for _, comment := range []string{" \r\n ", tooLong, strings.Repeat("a", maxReportFormBytes)} {
 		if code, body := submit("camille", comment); code != http.StatusOK || !strings.Contains(body, `role="alert"`) {
 			t.Errorf("commentaire invalide accepté : %d", code)
 		}
@@ -228,12 +243,13 @@ func TestReportConversation(t *testing.T) {
 	// La purge épargne ce qui n'a pas expiré.
 	running, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go reportService(time.Hour).Run(running)
+	reports := gormrepo.NewReportRepository(db)
+	go service.PurgeReports(running, reports, time.Hour, logger)
 	time.Sleep(50 * time.Millisecond)
 	if got := stored(); got != 1 {
 		t.Errorf("signalement purgé avant son terme : %d restant", got)
 	}
-	go h.ReportService.Run(running)
+	go service.PurgeReports(running, reports, time.Nanosecond, logger)
 	for deadline := time.Now().Add(5 * time.Second); stored() != 0; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("signalement expiré conservé")

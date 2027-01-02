@@ -69,14 +69,16 @@ func NewReportService(
 // l'effacement d'un signalement expiré — déjà illisible entre-temps (cf. Get).
 const reportPurgeInterval = time.Hour
 
-// Run efface les signalements expirés, dès l'appel puis à intervalle régulier,
-// jusqu'à l'annulation de ctx.
-func (s *ReportService) Run(ctx context.Context) {
+// PurgeReports efface les signalements plus vieux que retention, dès l'appel puis
+// à intervalle régulier, jusqu'à l'annulation de ctx. Elle ne dépend pas de
+// ReportService : désactiver les signalements ne doit pas faire conserver
+// indéfiniment ceux qui existent.
+func PurgeReports(ctx context.Context, reports port.ReportRepository, retention time.Duration, logger *slog.Logger) {
 	ticker := time.NewTicker(reportPurgeInterval)
 	defer ticker.Stop()
 	for {
-		if err := s.reports.DeleteBefore(ctx, time.Now().Add(-s.opts.Retention)); err != nil && ctx.Err() == nil {
-			s.logger.ErrorContext(ctx, "purge des signalements expirés", "error", err)
+		if err := reports.DeleteBefore(ctx, time.Now().Add(-retention)); err != nil && ctx.Err() == nil {
+			logger.ErrorContext(ctx, "purge des signalements expirés", "error", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -181,7 +183,8 @@ func (s *ReportService) CanRead(email string) bool {
 		}
 	}
 	for _, pattern := range s.opts.Readers {
-		if s.matches(email, pattern) {
+		// matches ne met en minuscules que l'adresse.
+		if s.matches(email, strings.ToLower(pattern)) {
 			return true
 		}
 	}
