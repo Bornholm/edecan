@@ -66,6 +66,8 @@ type ChatProps struct {
 	// HasHomepage indique que le projet a une page d'accueil pour cet
 	// utilisateur (cf. layout.ShellProps.HasHomepage).
 	HasHomepage bool
+	// CanReport indique que le signalement d'une conversation est activé.
+	CanReport bool
 	// CanAttach indique qu'un magasin de pièces jointes est configuré : sans
 	// lui, le composer n'offre pas de sélection de fichiers (le serveur refuse
 	// de toute façon, cf. service.ErrAttachmentsUnavailable).
@@ -241,6 +243,20 @@ templ chatMain(props ChatProps) {
 								</svg>
 								{ i18n.T(ctx, "chat.share") }
 							</button>
+							if props.CanReport {
+								<button
+									class="edc-btn edc-btn--secondary edc-btn--sm"
+									type="button"
+									hx-get={ string(templ.SafeURL(sessionHref(props.ProjectSlug, props.CurrentSession.ID) + "/report")) }
+									hx-target="#modal-root"
+									hx-swap="innerHTML"
+								>
+									<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+										<path d="M4 22V4a1 1 0 011-1h13l-3 5 3 5H4"></path>
+									</svg>
+									{ i18n.T(ctx, "chat.report") }
+								</button>
+							}
 							if props.HasTickets && props.CurrentSession.TicketRef == "" {
 								<button
 									class="edc-btn edc-btn--primary-subtle edc-btn--sm"

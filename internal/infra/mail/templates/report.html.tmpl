@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ .Title }}</title>
+  </head>
+  <!-- Styles en ligne et mise en page par tableau : les clients de messagerie
+       ignorent largement les feuilles de style et la mise en page moderne. -->
+  <body style="margin:0;padding:0;background:#0f1115;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0f1115;padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#171a21;border:1px solid #262b36;border-radius:16px;padding:32px 28px;">
+            <tr>
+              <td align="center" style="padding-bottom:24px;">
+                <div style="font-size:20px;font-weight:700;color:#f4f5f7;letter-spacing:-0.02em;">{{ .Brand }}</div>
+              </td>
+            </tr>
+            <tr>
+              <td style="font-size:15px;line-height:1.6;color:#c5c9d3;">
+                <p style="margin:0 0 16px;">{{ T "mail.magic_link.greeting" }}</p>
+                <p style="margin:0 0 8px;">{{ T "mail.report.intro" "Reporter" .Reporter "Project" .Project }}</p>
+                <p style="margin:0 0 20px;"><strong style="color:#f4f5f7;">{{ .Title }}</strong></p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding-bottom:20px;">
+                <div style="padding-left:14px;border-left:2px solid #4f6bed;font-size:14px;line-height:1.6;color:#c5c9d3;white-space:pre-wrap;word-break:break-word;">{{ .Comment }}</div>
+              </td>
+            </tr>
+            <tr>
+              <td align="center" style="padding:4px 0 24px;">
+                <a href="{{ .URL }}" style="display:inline-block;background:#4f6bed;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 28px;border-radius:10px;">{{ T "mail.report.cta" }}</a>
+              </td>
+            </tr>
+            <tr>
+              <td style="font-size:13px;line-height:1.6;color:#8b91a0;">
+                <p style="margin:0;">{{ T "mail.report.disclaimer" "Date" .ExpiresOn }}</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

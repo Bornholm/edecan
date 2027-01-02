@@ -35,6 +35,9 @@ type Handlers struct {
 	TicketService   *service.TicketService
 	HandoverService *service.HandoverService
 	ShareService    *service.ShareService
+	// ReportService est nil quand le signalement de conversation n'est pas activé
+	// (reports.enabled) : ni bouton ni route n'existent alors.
+	ReportService *service.ReportService
 	// ChatMediaService sert les médias renvoyés par les outils MCP. Nil quand
 	// aucun magasin de pièces jointes n'est configuré : la route média répond
 	// alors 404, et l'agent ne conserve aucun média (cf. ChatMediaHandler).

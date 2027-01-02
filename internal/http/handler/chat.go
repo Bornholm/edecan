@@ -234,6 +234,7 @@ func (h *Handlers) SessionView(w http.ResponseWriter, r *http.Request) {
 		HasHomepage:        h.hasHomepage(project, user),
 		ActiveTicketCount:  activeTicketCount,
 		TicketCountPending: ticketCountPending,
+		CanReport:          h.ReportService != nil,
 		CanAttach:          h.ChatService.AttachmentsEnabled(),
 		AttachLimits:       attachLimits(ctx),
 		CurrentSession:     &current,

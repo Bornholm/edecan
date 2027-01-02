@@ -8,6 +8,7 @@ type (
 	SessionID           uint
 	MessageID           uint
 	MessageAttachmentID uint
+	ReportID            uint
 	TicketMappingID     uint
 	ShareID             uint
 	MagicLinkID         uint

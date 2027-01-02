@@ -145,3 +145,14 @@ type MessageAttachmentRow struct {
 }
 
 func (MessageAttachmentRow) TableName() string { return "message_attachments" }
+
+// ConversationReportRow est la projection GORM de model.ConversationReport.
+type ConversationReportRow struct {
+	ID        uint   `gorm:"primaryKey"`
+	Token     string `gorm:"uniqueIndex"`
+	SessionID uint
+	Content   []byte
+	CreatedAt time.Time `gorm:"index"`
+}
+
+func (ConversationReportRow) TableName() string { return "conversation_reports" }

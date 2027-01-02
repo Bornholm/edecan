@@ -56,3 +56,24 @@ type TicketReply struct {
 type TicketUpdateMailer interface {
 	SendTicketUpdate(ctx context.Context, mail TicketUpdateMail) error
 }
+
+// ReportMail porte les données du courriel qui prévient un administrateur du
+// signalement d'une conversation.
+type ReportMail struct {
+	To            string
+	ReporterName  string
+	ReporterEmail string
+	Project       string
+	// Title est le titre de la conversation, vide si elle n'en a pas.
+	Title   string
+	Comment string
+	// URL est l'adresse absolue de téléchargement, valable jusqu'à ExpiresAt.
+	URL       string
+	ExpiresAt time.Time
+}
+
+// ReportMailer expédie ce courriel. L'implémentation SMTP vit dans
+// internal/infra/mail.
+type ReportMailer interface {
+	SendReport(ctx context.Context, mail ReportMail) error
+}

@@ -77,7 +77,7 @@ func (h *Handlers) MagicLinkCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.SessionStore.IssueSession(w, user.ID)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, h.pathAfterLogin(w, r), http.StatusSeeOther)
 }
 
 // StartAuth redirige vers l'IdP demandé, avec un état CSRF posé en cookie
@@ -132,7 +132,7 @@ func (h *Handlers) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.SessionStore.IssueSession(w, user.ID)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, h.pathAfterLogin(w, r), http.StatusSeeOther)
 }
 
 // Logout supprime le cookie de session.
